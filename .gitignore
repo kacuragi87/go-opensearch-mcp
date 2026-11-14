@@ -1,0 +1,8 @@
+# Reference projects: read-only inputs for porting, not part of this module.
+/refs/
+
+# Build output
+/bin/
+/dist/
+coverage.out
+*.test

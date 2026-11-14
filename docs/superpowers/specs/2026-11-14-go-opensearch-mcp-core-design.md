@@ -1,0 +1,712 @@
+# Design: Go port of the OpenSearch MCP Server core
+
+Date: 2026-11-14
+Status: ready for planning
+Repository: `github.com/kacuragi87/go-opensearch-mcp`
+
+## 1. Goal
+
+Rewrite `opensearch-mcp-server-py` in Go.
+
+Motivation: one static binary instead of a Python stack that pulls in numpy, scipy and
+scikit-learn, needs an interpreter and a virtual environment, and starts slowly. For an
+MCP server that is launched on every IDE session, that is a noticeable difference.
+
+The first iteration covers the core only. The rest is ported as the need arises.
+
+## 2. Scope
+
+### In scope for the core
+
+- Transports: stdio and Streamable HTTP.
+- Authentication: no-auth, basic, mTLS.
+- 20 tools (see §5).
+- Write protection: mutating operations are disabled by default.
+- Tool filtering: by name, by regex, by category.
+- Customization of tool names, descriptions, parameter descriptions, and `max_size_limit`.
+- Response size limit for OpenSearch responses.
+- Structured logs.
+- Healthcheck (`/health/liveness`, `/health/readiness`).
+- Prometheus metrics (see §7).
+
+### Deliberately out of scope
+
+| What | Why |
+|---|---|
+| Multi-mode (several clusters from YAML) | Not required. The problem is solved by one process per cluster. |
+| Dynamic per-call connection | `opensearch_url` and credentials in every call are not needed; the SSRF guard and credential isolation rules go away with it. |
+| AWS: SigV4, profiles, OpenSearch Serverless | Not required. |
+| Header-based auth | Turns a "one client per process" design into "one client per request with a credential cache". Only needed to pass credentials through an ingress. |
+| SSE transport | Superseded by Streamable HTTP in the MCP specification. Python keeps it for old clients. |
+| Web landing page and UI | Not needed. |
+| CLI subcommands `memory install`, `install-hooks` | Belong to the memory feature set. |
+
+### Backlog for later iterations
+
+Search Relevance Workbench (18 tools), skills/ML (3), memory (3), agentic memory (7),
+header-auth, AWS, SSE. Ported after the core, if there is demand.
+
+## 3. Constraints
+
+- **Name compatibility.** Tool names and their schemas mirror the Python version so existing
+  agents, prompts and client configurations keep working unchanged. Names in `snake_case`,
+  as in `mcp-victoriametrics`, would be more idiomatic, but that would be a different server.
+- **Output compatibility.** The response format is part of the contract (see §5, "Output
+  format"): headers and pipe tables are ported verbatim, arbitrary reformatting is forbidden.
+- **Schemas contain only the tool's own parameters.** Not a single connection field: neither
+  `opensearch_cluster_name`, nor `opensearch_url`, nor anything else. In the normal single-mode
+  path Python strips the whole `baseToolArgs` from the schema — Go reproduces exactly that
+  state, not the "raw" `model_json_schema()`.
+- **Static schemas.** With no multi-mode and no dynamic connection there is no need to generate
+  schemas at startup or hide fields. Schemas are written as JSON literals and verified by tests.
+- **Go 1.27.** Module `github.com/kacuragi87/go-opensearch-mcp`.
+- **Libraries:** `mark3labs/mcp-go v1.5` for MCP, `opensearch-project/opensearch-go/v4` for the
+  client, `VictoriaMetrics/metrics` for Prometheus.
+- **One cluster per process.** The URL list is the set of nodes of a single cluster, not
+  different clusters.
+
+## 4. Architecture
+
+### Package layout
+
+```
+cmd/mcp-opensearch/main.go     flags, wiring, transport selection, graceful shutdown
+internal/config/               Config, TOML + env, validation, tool policies
+internal/logging/              slog, request middleware, events
+internal/metrics/              metric registration and collection, HTTP listener
+internal/opensearch/           client, TLS/mTLS, node list, cluster version,
+                               response size limit, error mapping
+internal/mcpserver/            server assembly, tool registry, health
+internal/tools/toolkit/        shared parameters, JSON schemas, result/error,
+                               formatting (JSON, CSV, table)
+internal/tools/cluster/        health, state, nodes (cat + detailed), hot threads,
+                               allocation, tasks, segments, query insights
+internal/tools/indices/        list, mapping, info, stats, shards
+internal/tools/documents/      search, count, explain, msearch, generic api
+internal/tools/observability/  ppl
+```
+
+Dependencies point downward only: domains → `toolkit` → `config`, `opensearch`.
+No cycles. Each domain exposes a single entry point,
+`Register(s *server.MCPServer, deps *toolkit.Deps)`.
+
+Domains live in separate packages rather than one `tools/`: it isolates the logic and lets a
+domain be tested on its own. Splitting further, one file per tool, is not worth it — half the
+tools are "hit an endpoint and format the response", and they benefit from a shared helper
+rather than from isolation.
+
+### Tool call flow
+
+```
+MCP client
+  → transport (stdio | streamable HTTP)
+  → mcp-go: hooks before → handler → hooks after
+  → domain: argument validation, request assembly
+  → opensearch.Client (RoundTripper wrapper: metrics, size limit)
+  → OpenSearch
+```
+
+## 5. Tools
+
+20 in total. Names and schemas follow the Python version, except for the four generated ones
+(see below).
+
+| Category | Tools |
+|---|---|
+| `core_tools` (9) | `ListIndexTool`, `IndexMappingTool`, `SearchIndexTool`, `GetShardsTool`, `ClusterHealthTool`, `CountTool`, `ExplainTool`, `MsearchTool`, `GenericOpenSearchApiTool` |
+| `monitoring` (10) | `GetClusterStateTool`, `GetSegmentsTool`, `CatNodesTool`, `GetNodesTool`, `GetIndexInfoTool`, `GetIndexStatsTool`, `GetQueryInsightsTool`, `GetNodesHotThreadsTool`, `GetAllocationTool`, `GetLongRunningTasksTool` |
+| `observability` (1) | `PPLQueryTool` |
+
+`core_tools` is enabled by default. `monitoring` and `observability` are not. In the default
+configuration (`allow_write = false`) 8 of the 9 tools in `core_tools` are visible:
+`GenericOpenSearchApiTool` is hidden (see "Write protection" below).
+
+The `monitoring` category is an **addition in the Go version**. In Python these 10 tools exist
+in the registry but belong to no built-in category: `BUILTIN_CATEGORY_TOOLS` contains
+`core_tools`, `memory`, `search_relevance`, `agentic_memory`, `observability`, `skills` and
+`analytics`, but not `monitoring`. So their `_meta.category` is absent, and they can only be
+enabled by name or regex. That is inconvenient: "enable all of monitoring" is the most common
+scenario after "enable the core". In Go they get a category and `_meta.category` becomes
+`monitoring`. The only observable consequence is the new `_meta.category` field on these ten;
+names, schemas and output do not change.
+
+Package split (20 tools, the numbers add up):
+
+| Package | Tools | Count |
+|---|---|---|
+| `cluster` | `ClusterHealthTool`, `GetClusterStateTool`, `GetSegmentsTool`, `CatNodesTool`, `GetNodesTool`, `GetQueryInsightsTool`, `GetNodesHotThreadsTool`, `GetAllocationTool`, `GetLongRunningTasksTool` | 9 |
+| `indices` | `ListIndexTool`, `IndexMappingTool`, `GetShardsTool`, `GetIndexInfoTool`, `GetIndexStatsTool` | 5 |
+| `documents` | `SearchIndexTool`, `CountTool`, `ExplainTool`, `MsearchTool`, `GenericOpenSearchApiTool` | 5 |
+| `observability` | `PPLQueryTool` | 1 |
+
+`GetQueryInsightsTool` lands in `cluster`, not in `observability`: it calls
+`_plugins/_query_insights` and belongs to cluster diagnostics, while `observability` in Python
+is exactly a category with a single `PPLQueryTool`.
+
+### Write protection
+
+`allow_write = false` by default: any operation that changes state is rejected. Protection has
+two layers.
+
+**Exactly one of the 20 tools mutates** — `GenericOpenSearchApiTool`. It accepts an arbitrary
+method, path and body, so it can perform `DELETE /my_index`. `SearchIndexTool`, `MsearchTool`,
+`CountTool`, `ExplainTool` and `PPLQueryTool` use `POST`, but for reads only (search, `_count`,
+`_explain`, `_msearch`, `_ppl`); the other 14 use `GET`. So the gate concerns the generic tool
+only.
+
+**Layer 1 — visibility.** With `allow_write = false`, `GenericOpenSearchApiTool` **does not
+appear in `tools/list`**. There are two ways to enable it, and both express explicit intent:
+
+- `allow_write = true` — the tool is visible as a regular member of `core_tools`;
+- an explicit entry in `enabled_tools = ["GenericOpenSearchApiTool"]` — the tool is visible but
+  hits the second layer, which rejects mutating methods. That is, "I want the generic tool for
+  `GET`" is expressed directly, without enabling write access for the whole server.
+
+With the flag off and the tool off, the default set keeps **8 of the 9 `core_tools` tools**.
+This is an observable difference from Python and is listed in the differences table (§8).
+
+**Layer 2 — execution.** The method is checked on the call: if the method is not
+`GET`/`HEAD`/`OPTIONS` and `allow_write = false`, the call is rejected with the `write_blocked`
+error and an increment of `mcp_opensearch_write_blocked_total{tool}`. The check remains even
+when the tool is visible, because visibility may have come from `enabled_tools` rather than from
+`allow_write` — that is exactly the read-only generic scenario. Python checks the method in the
+same place (`generic_api_tool.py`).
+
+**Something Python does not have, and we do not port:** `apply_write_filter` drops tools whose
+`http_methods` string does not contain the substring `GET`. `GenericOpenSearchApiTool` has
+`"GET, POST, PUT, DELETE, HEAD, PATCH"` there, and the substring `GET` is present — so the
+filter never touches it. That is, in Python `allow_write=false` does not protect against writes
+at all. In Go visibility is governed by a separate explicit rule (`allow_write` or
+`enabled_tools`), not by a substring test over a list of methods.
+
+`allow_write_categories` from Python is not ported: once the model is "fixed endpoint = does not
+mutate", a category is meaningless as a unit of write policy. `allow_write` is global.
+
+### Notes on individual tools
+
+- **`ListIndexTool`** is more complex than the rest: it has an `include_detail` flag; on a 403
+  from `_cat/indices` it falls back to `GET /_resolve/index/*` and marks the response as lacking
+  health, size and doc count. The behavior is ported as is — it is useful on clusters with
+  restricted permissions.
+- **`PPLQueryTool`** is included in the core: a single HTTP call, no ML, and the only convenient
+  way to do aggregations without a zoo of DSL. It supports the `jdbc`, `csv` and `raw` formats;
+  for the text formats the response is not JSON and must be returned as is.
+
+- **`max_size_limit`** is ported: the setting lives under `[tools.overrides.<Tool>]` with the
+  key `max_size_limit`, default 100. It applies to `SearchIndexTool`: `size` from the arguments
+  is clamped to the limit, and `size = null` means 10. The value is not rewritten into the
+  description of the `size` parameter — that is a static schema, and substituting the limit into
+  the description would make the schema depend on configuration.
+
+- **`query_timeout`** applies to `SearchIndexTool` only, as in Python: it is passed as
+  `cancel_after_time_interval` and does not time anything out on the client.
+  `msearch`, `count`, `_ppl` and the generic API do not receive it: Python does not pass it to
+  them either, and a "global request timeout" is already `opensearch.timeout`, which applies to
+  all calls.
+- **Cluster version gating.** In Python every tool call first does `GET /` to check
+  `min_version`. Of the 20 tools only `GetQueryInsightsTool` has a constraint (2.12.0). In Go
+  the version is determined lazily, once per process, and cached; if the probe fails the tool
+  is not blocked (fail-open, as in Python when `current_version = None`). `tools/list` returns
+  the tool immediately, without touching the cluster — so startup is instant and works without
+  network. The version check happens on the call: if the version is known and below 2.12.0, the
+  tool returns an `unsupported_cluster_version` error with the current and minimum version; if
+  the version is unknown, the request runs and the real error comes from OpenSearch. This keeps
+  the tool list independent of cluster availability and comparable across runs.
+
+- **The four tools Python generates from the OpenAPI spec** (`ClusterHealthTool`, `CountTool`,
+  `ExplainTool`, `MsearchTool`) are written by hand in Go, like the other 16.
+  Python downloads `cluster.yaml` and `_core.yaml` from GitHub on every startup; on a network
+  error those four tools silently disappear. In Go there is no network request at startup at
+  all — a static binary that needs no internet to run. The source of truth for parameters is
+  the table from the Python `README.md`, which matches what the call examples actually use:
+
+  | Tool | Parameters |
+  |---|---|
+  | `ClusterHealthTool` | `index` (optional) |
+  | `CountTool` | `index` (optional), `body` (optional, JSON) |
+  | `ExplainTool` | `index` (required), `id` (required), `body` (required, JSON) |
+  | `MsearchTool` | `index` (optional), `body` (required, NDJSON) |
+
+  The long tail of spec parameters (`?pretty`, `?human`, `?filter_path` and the like) is not
+  exposed in the schemas: it bloats the agent's context and is almost never used. If an
+  arbitrary parameter is needed, `GenericOpenSearchApiTool` is there for that.
+
+  `body` types: `CountTool` and `ExplainTool` take a JSON object (schema `{"type": "object"}`,
+  described as "query DSL"); `MsearchTool` takes a string, because NDJSON is not a JSON document
+  and cannot be expressed as an object.
+
+  Request method: `POST` when there is a body, otherwise `GET`. Python sends `GET` with a body
+  on some paths — that is discarded as an implementation accident, not a contract.
+
+  **There is no parity baseline for these four** and there cannot be: Python builds their
+  schemas from an external spec on every startup, so a "same as Python" baseline does not exist
+  in principle. Instead of comparing against Python, these four schemas are pinned by their own
+  golden files (regression) and checked by a test that "required fields match the table above".
+  This is the only exception to the "schema parity with Python" rule, and it is documented so
+  nobody goes looking for a baseline that does not exist.
+
+### Output format
+
+Output parity is not byte-for-byte; it is split into three groups.
+
+**Raw response.** Most tools return the OpenSearch response body as is, sometimes with a header
+prefix. Prefixes are ported verbatim, because the agent reads them as part of the response:
+
+| Tool | Header / peculiarity |
+|---|---|
+| `ListIndexTool` (`include_detail=false`) | `Indices:\n` + JSON array of names |
+| `ListIndexTool` (`include_detail=true`) | `Index information for <index>:\n` or `All indices information:\n`; on fallback, a note about unavailable health/size/doc count |
+| `IndexMappingTool` | `Mapping for <index>:\n` |
+| `SearchIndexTool` (`format=csv`) | `Search results from <index> (CSV format):\n` + CSV; when aggregations are present, `SEARCH HITS:` / `AGGREGATIONS:` blocks |
+| `SearchIndexTool` (`format=json`) | `Search results from <index> (JSON format):\n` + JSON |
+| `GetNodesHotThreadsTool` | `Hot threads information from /_nodes/hot_threads endpoint:\n` + raw text (the response is not JSON) |
+
+**Text tables.** Five tools build a pipe table instead of JSON: `GetShardsTool`,
+`GetSegmentsTool`, `CatNodesTool`, `GetAllocationTool`, `GetLongRunningTasksTool`. The format is
+ported verbatim, including the header line and column order. The reason is not aesthetics: a
+table is more compact than JSON and saves the agent's context, and eval sets are already built
+on these outputs. The formats are pinned by golden files and compared line by line.
+
+**Everything else** is ordinary JSON. It is checked for JSON equivalence, not for key order.
+
+The boundary is hard in one direction: if Python returns a table, Go returns the same table. If
+Python returns raw JSON, Go has no right to "improve" it into a table.
+
+### Schema parity: what exactly is compared
+
+The baseline is the schema the client actually sees in Python single-mode, that is, **after**
+`baseToolArgs` has been removed, not the raw `model_json_schema()`. The comparison is
+structural: identical property names, types, `required`, `enum`, `default` values and
+`description` texts. Key order, presence of `title`, formatting and other pydantic artifacts are
+not compared — they do not affect agent behavior, and a line-by-line match would require
+reproducing the pydantic generator.
+
+The baselines live in `testdata/schemas/*.json`, captured once from the Python version and
+committed. The test does not require Python in CI.
+
+## 6. Configuration
+
+Sources: a TOML file (`--config`), environment variables, CLI flags. **Env beats the file**
+(standard practice, convenient in containers, secrets need not live in the file). CLI flags beat
+env.
+
+The file expresses the entire configuration.
+
+```toml
+[server]
+transport  = "stdio"          # stdio | http
+host       = "127.0.0.1"
+port       = 9900
+log_level  = "info"           # debug | info | warn | error
+log_format = "text"           # text | json
+
+[metrics]
+listen_addr = "127.0.0.1:9090" # empty — metrics in memory only
+
+[opensearch]
+url               = ["https://node1:9200", "https://node2:9200"]
+discover_nodes    = false
+username          = "admin"
+password          = ""
+no_auth           = false
+ssl_verify        = true
+ca_cert_path      = "/etc/certs/ca.crt"
+client_cert_path  = "/etc/certs/tls.crt"
+client_key_path   = "/etc/certs/tls.key"
+timeout           = "30s"
+query_timeout     = "10s"      # SearchIndexTool only, cancel_after_time_interval
+max_response_size = 10485760   # 0 — no limit
+version_probe_timeout = "5s"
+
+[tools]
+enabled_categories     = ["core_tools", "monitoring"]   # core_tools only by default
+disabled_categories    = []
+disabled_tools         = []
+enabled_tools          = []
+disabled_tools_regex   = []
+enabled_tools_regex    = []
+allow_write            = false
+
+[tools.categories.finops]          # user-defined category
+tools = ["GetIndexStatsTool", "GetAllocationTool"]
+
+[tools.overrides.ListIndexTool]
+display_name = "list_indices"
+description  = "Lists indices..."
+args.index   = "Index name or pattern"
+
+[tools.overrides.SearchIndexTool]
+max_size_limit = 50
+```
+
+`args.*` in TOML reads noticeably better than `--ListIndexTool.args.index="..."` on the command
+line — that is the main reason the file exists. The example above shows every key; a real file
+only lists the ones that differ from the defaults.
+
+### Environment variables
+
+The naming scheme is `OPENSEARCH_<PATH>` in upper case. Where a name already exists in the
+Python version, it is preserved verbatim: that is a compatibility contract, and existing IDE
+configs and container manifests keep working. For settings Python does not have, the name is
+derived by the same rule.
+
+| TOML | Env |
+|---|---|
+| `opensearch.url` | `OPENSEARCH_URL` (comma-separated) |
+| `opensearch.username` / `password` | `OPENSEARCH_USERNAME` / `OPENSEARCH_PASSWORD` |
+| `opensearch.no_auth` | `OPENSEARCH_NO_AUTH` |
+| `opensearch.ssl_verify` | `OPENSEARCH_SSL_VERIFY` |
+| `opensearch.ca_cert_path` | `OPENSEARCH_CA_CERT_PATH` |
+| `opensearch.client_cert_path` / `client_key_path` | `OPENSEARCH_CLIENT_CERT_PATH` / `OPENSEARCH_CLIENT_KEY_PATH` |
+| `opensearch.timeout` / `query_timeout` | `OPENSEARCH_TIMEOUT` / `OPENSEARCH_QUERY_TIMEOUT` |
+| `opensearch.max_response_size` | `OPENSEARCH_MAX_RESPONSE_SIZE` |
+| `opensearch.discover_nodes` | `OPENSEARCH_DISCOVER_NODES` |
+| `opensearch.version_probe_timeout` | `OPENSEARCH_VERSION_PROBE_TIMEOUT` |
+| `tools.allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE`, alias `OPENSEARCH_ALLOW_WRITE` |
+| `tools.enabled_tools` / `disabled_tools` | `OPENSEARCH_ENABLED_TOOLS` / `OPENSEARCH_DISABLED_TOOLS` |
+| `tools.enabled_tools_regex` / `disabled_tools_regex` | `OPENSEARCH_ENABLED_TOOLS_REGEX` / `OPENSEARCH_DISABLED_TOOLS_REGEX` |
+| `tools.enabled_categories` / `disabled_categories` | `OPENSEARCH_ENABLED_CATEGORIES` / `OPENSEARCH_DISABLED_CATEGORIES` |
+| `tools.categories` | `OPENSEARCH_TOOL_CATEGORIES` (JSON object) |
+| `server.transport` | `OPENSEARCH_TRANSPORT` (`stdio` / `http`; in Python only the `--transport` flag, values `stdio` / `stream`) |
+| `server.host` / `port` | `OPENSEARCH_HOST` / `OPENSEARCH_PORT` |
+| `server.log_level` / `log_format` | `OPENSEARCH_LOG_LEVEL` / `OPENSEARCH_LOG_FORMAT` |
+| `metrics.listen_addr` | `OPENSEARCH_METRICS_LISTEN_ADDR` |
+
+Lists in env are comma-separated. If a key is set both in the file and in env, **env replaces
+the value entirely** rather than extending it: otherwise "env beats the file" turns into an
+unpredictable merge. Tool names in env are matched case-insensitively against the registry.
+
+### What is not ported from the Python config
+
+Keys that belong to features moved out of scope are absent: `mode` (`single`/`multi`),
+`profile`, `serverless`, `aws_*`, `dynamic_connection`, `header_auth`, `ssrf_guard`,
+`allow_ambient_aws_fallback`, `memory_*`. If they appear in env, the server ignores them and
+logs a warning once per key: configs copied from the old server keep starting, but do not
+pretend these settings work. An unknown key **in TOML** is a startup error: the file is written
+by hand, and a typo in it must be caught immediately.
+
+`no_auth = true` disables sending `Authorization`; `username`/`password` are ignored in that
+case. If `no_auth = false` and the password is empty, basic auth is not sent (anonymous access),
+which is not an error: managed clusters sometimes allow anonymous reads. mTLS is enabled only
+when both paths are set, `client_cert_path` and `client_key_path`; one without the other is a
+configuration error.
+
+`version_probe_timeout` limits only the `GET /` used to determine the version, not working
+requests.
+
+### Categories and filters
+
+Built-in categories and their contents:
+
+| Category | Contents | Default |
+|---|---|---|
+| `core_tools` | 9 core tools | enabled |
+| `monitoring` | 10 monitoring tools | disabled |
+| `observability` | `PPLQueryTool` | disabled |
+
+- Built-in category names are reserved. `[tools.categories.<builtin>]` is a configuration
+  error, not a silent override. In Python a user category silently shadowed a built-in one;
+  this is exactly the case where failing at startup beats silently changing the tool set.
+- User categories are added to the built-ins, not substituted for them.
+- The final set is (`enabled_tools` ∪ `enabled_categories` ∪ `enabled_tools_regex`) if at least
+  one of the three is set; then (`disabled_tools` ∪ `disabled_categories` ∪
+  `disabled_tools_regex`) is subtracted. Disabling always wins over enabling.
+- Absent `enabled_categories` means `["core_tools"]` (as in Python). An explicit empty list
+  `[]` means "no categories" — then only `enabled_tools`/`enabled_tools_regex` apply. The
+  "unset" vs "empty" distinction is implemented with pointers in the config struct.
+- A tool may belong to several categories (built-in + user-defined). `_meta.category` gets the
+  first one in order: built-in categories in the order of the table above, then user categories
+  alphabetically. This is needed so that `_meta.category` and `tools_listed{category}` are
+  deterministic. In Python the category was stamped from a single map; with user categories an
+  explicit order is required.
+
+### Node list
+
+Working without a load balancer: `url` is the list of nodes of one cluster, and the client
+does round-robin itself and tracks live and dead nodes (`opensearch-go` behavior by default).
+In env, comma-separated: `OPENSEARCH_URL=https://node1:9200,https://node2:9200`.
+
+`discover_nodes` is an option, disabled by default: the client learns the full node list via
+`_nodes/http`. Enabling it implies permissions on that endpoint; on a 403 we do not fail, we
+keep working on the seeds and log a warning. When connecting to nodes directly, the TLS
+certificate must cover each node's hostname.
+
+### Transports
+
+**stdio** is the primary mode for IDEs. One process = one session. Metrics are available only if
+`[metrics] listen_addr` is set, because there is no other HTTP port in this mode.
+
+**Streamable HTTP** — as in Python: **stateless**, endpoint `/mcp`. `stateless` means the server
+keeps no session state between requests and needs no stickiness on a load balancer — which is
+exactly why Python uses it. Consequence in `mcp-go`: in stateless mode POST requests do not
+register a session, `AddOnRegisterSession` does not fire, and `SessionWithClientInfo` is empty.
+That is why client metrics come from the `AddAfterInitialize` hook (the `initialize` parameters
+arrive in the request itself), and there is no session-count metric at all (see §7).
+
+The `/mcp` path is chosen for parity with Python: clients configured for the existing server
+keep working. `mcp-go` also serves `/mcp` by default.
+
+**Health.** `/health/liveness` returns 200 while the process is alive. `/health/readiness`
+returns 200 when the configuration is valid and the transport is up; **it does not call the
+cluster**. Otherwise an unreachable cluster marks the pod unready and the orchestrator starts
+restarting it — exactly the opposite of what is wanted: the server is alive, the problem is in an
+external dependency. Cluster state is visible in the backend metrics, not in readiness.
+
+In HTTP mode health and `/metrics` are served on the main port. In stdio they are served only on
+`[metrics] listen_addr`, if it is set. For a k8s deployment with stdio this means probes must
+target that separate listener; the README states this explicitly.
+
+## 7. Metrics
+
+Labels come only from closed sets. Index names, query texts and error texts never appear in
+labels: with the first agent iterating over indices, that would kill Prometheus.
+
+### Adoption
+
+| Metric | Type | Labels |
+|---|---|---|
+| `mcp_opensearch_session_starts_total` | counter | `client_name`, `client_version` |
+| `mcp_opensearch_tools_listed` | gauge | `category` |
+| `mcp_opensearch_initializations_total` | counter | `result` |
+
+`client_name` / `client_version` come from `InitializeRequest.Params.ClientInfo` in the
+`AddAfterInitialize` hook. This is exactly what Python tried to collect via the
+`X-MCP-Client-Name` HTTP header, but in MCP it is already part of the protocol. `result` on
+`initializations_total` is the closed set `ok` / `error`.
+
+`client_name` comes from the client and is formally unbounded, so only a known value from the
+list (`claude-code`, `cursor`, `codex`, `opencode`, `kiro`, `vscode`, …) goes into the label;
+everything else is collapsed to `other`. `client_version` is normalized to `major.minor`,
+without the patch: otherwise every IDE update creates a new series.
+
+There is **no** `sessions_active` gauge in the set. In stateless HTTP there are no sessions, and
+in stdio the process always serves one session, so the metric degenerates into a constant. The
+number of live clients in stateless mode is not measurable: every POST is self-contained and a
+"session" does not exist as an object.
+
+`tools_listed{category}` is set once when the registry is built, not on every `tools/list`. It
+is configuration state, not a request stream.
+
+### Usage
+
+| Metric | Type | Labels |
+|---|---|---|
+| `mcp_opensearch_tool_calls_total` | counter | `tool`, `category`, `status` |
+| `mcp_opensearch_tool_duration_seconds` | histogram | `tool` |
+| `mcp_opensearch_tool_response_bytes` | histogram | `tool` |
+| `mcp_opensearch_tool_calls_in_flight` | gauge | `tool` |
+
+The main business answer here is which tools nobody calls. After a month of operation that is a
+list of removal candidates.
+
+### Quality
+
+| Metric | Type | Labels |
+|---|---|---|
+| `mcp_opensearch_tool_errors_total` | counter | `tool`, `error_type` |
+| `mcp_opensearch_validation_errors_total` | counter | `tool` |
+| `mcp_opensearch_tool_empty_results_total` | counter | `tool` |
+| `mcp_opensearch_write_blocked_total` | counter | `tool` |
+| `mcp_opensearch_tool_repeat_calls_total` | counter | `tool` |
+
+`error_type` is a closed set: `validation`, `auth`, `not_found`, `timeout`, `upstream`,
+`too_large`, `unsupported_version`.
+
+`validation_errors` is the most valuable metric in the block: the agent sent arguments that
+failed the schema, which means the tool description is unclear. It leads directly to description
+fixes.
+
+`tool_empty_results` means the query returned zero documents. It is counted only where "zero
+results" is unambiguously determined from the response: `SearchIndexTool`
+(`hits.total.value == 0`), `MsearchTool` (all sub-queries empty), `PPLQueryTool` (empty
+`datarows`). For tools returning cluster state the metric is not incremented: an empty response
+is normal there, not a signal. A single occurrence is normal; a systematic one means the agent
+does not know the mapping or confuses the time format.
+
+`tool_repeat_calls` means the same tool with the same arguments within 30 seconds. The "agent is
+stuck" metric. The key is the canonical JSON of the arguments (keys sorted, whitespace removed).
+The window is per process, not per session: in stateless HTTP there is no session, and otherwise
+the metric would not work in the primary HTTP mode. Memory is bounded: the last N
+(tool, argument hash) pairs with timestamps, N = 1024. Arguments are not logged, only the
+SHA-256 hash. A repeat increments the counter; the first occurrence in the window does not. The
+arguments of `GenericOpenSearchApiTool` may contain headers with credentials, hence a hash
+rather than text.
+
+### Backend
+
+| Metric | Type | Labels |
+|---|---|---|
+| `mcp_opensearch_upstream_requests_total` | counter | `method`, `status_class` |
+| `mcp_opensearch_upstream_duration_seconds` | histogram | `method` |
+| `mcp_opensearch_upstream_bytes_total` | counter | — |
+| `mcp_opensearch_fanout_per_tool_call` | histogram | `tool` |
+
+`status_class` is the closed set `2xx`, `3xx`, `4xx`, `5xx`, `error` (no response).
+`method` is `GET`, `POST`, `PUT`, `DELETE`, `HEAD`, `PATCH`.
+
+`fanout` is how many requests to OpenSearch one tool call makes. For `ListIndexTool` it is
+`_cat/indices` plus possibly `_resolve/index`; for `GetQueryInsightsTool` it is `GET /` (the
+version probe) plus the request itself. The metric intentionally includes the version probe: it
+shows that a "cheap" call actually costs two round trips, even though in Go the probe happens
+once per process rather than on every call as in Python. Growing fanout means a silent cost
+regression.
+
+### Service metrics
+
+`mcp_opensearch_build_info{version,go_version}`, `mcp_opensearch_cluster_version_info{version}`.
+Both are gauges with value 1; the second appears once the version has been determined for the
+first time. There is no separate `tools_enabled`: `tools_listed` already publishes the same
+thing with the same labels.
+
+### Collection points
+
+- `mcp-go` hooks (`AddBeforeCallTool` / `AddAfterCallTool`, `AddAfterInitialize`) — tool calls
+  and initialization. Duration is measured in before/after.
+- The `RoundTripper` wrapper in `internal/opensearch/` — all cluster calls, response sizes,
+  status codes.
+- Decision points — `write_blocked` and `validation_errors` are counted where the decision is
+  made, not after the fact from the error text.
+
+### Metrics transport
+
+HTTP `/metrics` exists only in HTTP mode, and stdio is the primary way to connect from an IDE.
+Therefore `[metrics] listen_addr` starts a separate HTTP listener with only `/metrics` and
+`/health/*`, independent of the transport. If it is not set, metrics live in memory.
+
+### Implementation constraints
+
+- `fanout` is computed from a request counter on the `context`: the `RoundTripper` increments
+  it, and the hook reads and resets it after the call. The context is the only place both
+  layers see.
+- `error_type` for `tool_errors_total` comes from a typed domain error, not from text. Mapping:
+  `os.ErrDeadlineExceeded`/`context.DeadlineExceeded` → `timeout`; HTTP 401/403 → `auth`;
+  404 → `not_found`; exceeding `max_response_size` → `too_large`; cluster version below
+  `min_version` → `unsupported_version`; other non-2xx → `upstream`; argument parse failure →
+  `validation`.
+- `validation_errors` and `write_blocked` are incremented in the same places where the error is
+  produced, so they cannot diverge from an actual rejection.
+
+## 8. Decisions
+
+### Three decisions that change the contract
+
+They are stated explicitly because they diverge from the Python version or from an earlier
+revision of this document.
+
+1. **`GenericOpenSearchApiTool` is hidden when `allow_write = false`.** The intermediate variant
+   ("always visible, gated only on the call") was rejected. Hiding is the first layer:
+   `tools/list` in the default configuration shows 8 of the 9 `core_tools` tools. The second
+   layer remains: if the tool is enabled explicitly via `enabled_tools`, mutating methods are
+   still rejected, so a read-only generic tool is available without enabling write access for
+   the whole server. `allow_write=false` **does not** block `POST` reads (`_search`, `_count`,
+   `_msearch`, `_ppl`).
+2. **Env names `OPENSEARCH_*` are preserved as they are.** This is a compatibility contract: IDE
+   configs and container manifests keep working. The price is that some names do not match the
+   TOML paths (`OPENSEARCH_SETTINGS_ALLOW_WRITE` versus `tools.allow_write`), and this is
+   documented in the mapping table.
+3. **Output text is part of the contract.** Headers (`Indices:`, `Mapping for …:`) and pipe
+   tables are ported verbatim, with golden files. It is more work than free-form JSON, but it
+   preserves behavior for agents and eval sets.
+
+If any of the three is unwanted, it is better to know before planning rather than after
+implementation: all three reach into the domains and the tests.
+
+### Decision table
+
+| Decision | Rationale |
+|---|---|
+| `allow_write = false` by default | Mutating operations are enabled explicitly. Diverges from Python, where writes are allowed. |
+| Write protection: hiding the generic tool when `allow_write = false` **and** an explicit method allowlist on the call | In Python the filter does not protect against writes at all: the string `"GET, POST, ..."` contains `GET`. |
+| URL list with round-robin | Working without a load balancer. |
+| `discover_nodes` disabled | Requires permissions on `_nodes/http`, often closed on managed clusters. |
+| Cluster version lazily and cached | In Python it is an extra `GET /` on every call. |
+| Version: do not filter `tools/list`, check on the call | `tools/list` stays deterministic and works when the cluster is unreachable. |
+| `max_response_size` = 10 MB by default, `0` disables | The Python code has no limit, the documentation claims 10 MB. The discrepancy is resolved in favor of the documentation. |
+| mTLS in the core | Pure `tls.Config` configuration, almost no code. |
+| Tool names as in Python; `_meta.category` as in Python, except the new `monitoring` category | Replacing the server without retraining agents; the 10 monitoring tools get group enablement. |
+| Static schemas as JSON literals, with parity tests | No generation needed, parity is verified explicitly. |
+| Schema parity is structural; the baseline is the schema after removing `baseToolArgs` | That is what the client sees; key order and pydantic artifacts do not affect agent behavior. |
+| Text output of table tools is ported verbatim | Tables are more context-efficient than JSON, and agents are already trained on these formats. |
+| Env names `OPENSEARCH_*` are preserved | Existing IDE configs and container manifests keep working. |
+| Env replaces a list from the file rather than extending it | Otherwise "env beats the file" becomes a merge. |
+| HTTP transport is stateless, path `/mcp` | As in Python; needs no stickiness on a load balancer. |
+| Readiness without calling the cluster | An unreachable cluster must not cause a restart of a live server. |
+| `allow_write_categories` is not ported | With fixed endpoints a category is unnecessary as a unit of write policy. |
+| `query_timeout` only for `SearchIndexTool` | Parity with Python; the general timeout is `opensearch.timeout`. |
+| `max_size_limit` in config, default 100 | In Python it is a setting; without it control over search response size is lost. |
+| Built-in category names are reserved, a conflict is a startup error | A silent override in Python changed the tool set unnoticed. |
+| Both transports (stdio + HTTP), no SSE | SSE is superseded by Streamable HTTP. |
+
+### Differences from the Python version: summary
+
+Everything below changes observable behavior. The list is kept explicit so that comparing the
+two servers does not require reading the whole document.
+
+| What | Python | Go | Why |
+|---|---|---|---|
+| `allow_write` default | `true` | `false` | Safe default for a tool with an arbitrary `DELETE`. |
+| Write protection | Substring `GET` filter test (does not work) + method check in the generic tool | Hiding the generic tool when `allow_write=false` + method check on the call | The first does not protect at all; the second protects twice and allows a read-only generic tool. |
+| `tools/list` with `allow_write=false` | 9 `core_tools` tools | 8 `core_tools` tools (no generic) | The generic tool is enabled explicitly: `allow_write=true` or `enabled_tools`. |
+| `allow_write_categories` | present | absent | With fixed endpoints a category is unnecessary as a unit of write policy. |
+| Generation of 4 tools from OpenAPI | Spec downloaded at startup; on failure the tools disappear | Static schemas | Startup without network; the tool set does not depend on GitHub. |
+| Cluster version | `GET /` on every call | Lazily, once, with caching | An extra network round trip on every call. |
+| Version gating | Filtering at startup | Error on the call | `tools/list` is deterministic and does not depend on the cluster. |
+| Response size limit | Absent in code, 10 MB in docs | 10 MB, `0` disables | Documentation and code were brought to one behavior. |
+| HTTP transport | stateless | stateless | Same; only the source of client metrics differs. |
+| Source of `client_name` | HTTP header `X-MCP-Client-Name` | `InitializeRequest.Params.ClientInfo` | In MCP it is already part of the protocol. |
+| Categories: name conflict | Silent override | Configuration error | Silently replacing the tool set is the worst kind of breakage. |
+| Env: list in file + env | Merge | Env replaces | "Env beats" must mean winning, not merging. |
+| `max_size_limit` in the `size` description | Substituted into the text | Not substituted | A static schema cannot depend on configuration. |
+| `query_timeout` | `SearchIndexTool` only | `SearchIndexTool` only | Same. |
+| `monitoring` category | No category, `_meta.category` empty | Category present | The 10 monitoring tools need group enablement. |
+
+## 9. Testing
+
+- **Unit tests** — always, `go test ./...`, no network.
+- **Domain tests** — through `httptest.Server` with the real `opensearch-go`: URL assembly,
+  request bodies, response formatting and error mapping (403, 404, timeout, size overflow) are
+  verified. Hermetic and fast.
+- **Integration tests** — against a real cluster, gated on `IT_OPENSEARCH_URL`. If the variable
+  is not set, the tests skip rather than fail. That keeps `make all` green without Docker.
+- **`docker-compose.yml`** in the repository: a single-node OpenSearch with the security plugin
+  disabled for a quick start, and a profile with basic auth + TLS to verify authentication and
+  mTLS.
+- **Schema parity** — a test compares the JSON schemas of 16 tools structurally against the
+  baselines in `testdata/schemas/*.json` captured from the Python version. For the four
+  generated tools (`ClusterHealthTool`, `CountTool`, `ExplainTool`, `MsearchTool`) no parity
+  baseline exists — they are verified by their own golden files (see §5).
+- **Output golden files** — text tools are compared line by line against the captured Python
+  output.
+- **Filter matrix** — a table test over all combinations of enabled/disabled/regex/categories,
+  including "unset" vs "empty", built-in category conflict, and visibility of
+  `GenericOpenSearchApiTool` with `allow_write=false` / `allow_write=true` / explicit
+  `enabled_tools`.
+- **Registry consistency test** — the sum of tools across categories must equal 20, each tool
+  must be in exactly one built-in category, and each must have `_meta.category`. Separately, with
+  `allow_write=false` there must be exactly 8 `core_tools` tools in `tools/list`, and with
+  `allow_write=true` exactly 9.
+
+## 10. Stages
+
+| Stage | Content | Definition of done |
+|---|---|---|
+| 0. Skeleton | `go.mod`, `main.go`, config (TOML + env + flags), logger, server assembly, `/health/*`, both transports, graceful shutdown | the server starts, `tools/list` works, the config validates, tests cover config parsing and env-over-file precedence |
+| 1. OpenSearch client | client factory, no-auth/basic/mTLS, TLS verification, node list, timeout, response size limit, User-Agent, cached version, error mapping, `RoundTripper` wrapper | `httptest` tests for every branch |
+| 2. Metrics | metric registration, hooks, `/metrics` listener, `build_info`, backend metrics in the `RoundTripper` | metrics are visible in `/metrics` in both transports |
+| 3. Toolkit | shared parameters, static JSON schemas, result/error, JSON/CSV/table formatting | schema parity with Python, unit tests for the formatters |
+| 4. Domains | `cluster` (9), `indices` (5), `documents` (5), `observability` (1), with a `Register()` in each | domain tests through `httptest.Server`, golden files for text output |
+| 5. Policies | filters by name/regex/categories, write protection, overrides and `max_size_limit` | the filter matrix is covered by tests |
+| 6. Packaging | Dockerfile, goreleaser, README generated from the registry, CI (test, lint, govulncheck), `make all` | `make all` is green |
+
+Stage 2 follows stage 1 because the metric collection points live in the client and in the
+hooks; there is nothing to instrument before that.
+
+## 11. Left to the implementer's judgment
+
+- File layout inside a domain package and helper names.
+- The log record format (field set, beyond the mandatory `event_type`, `tool`, `duration_ms`).
+- The specific histogram buckets.
+- Dockerfile and goreleaser details.
+- The specific TOML reader (the standard library cannot read TOML;
+  `github.com/BurntSushi/toml` or `pelletier/go-toml/v2`).
+- Wording of tool descriptions where the Python text refers to removed fields.
