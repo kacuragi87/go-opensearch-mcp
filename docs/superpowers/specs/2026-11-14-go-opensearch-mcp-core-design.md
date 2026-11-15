@@ -63,6 +63,9 @@ header-auth, AWS, SSE. Ported after the core, if there is demand.
 - **Libraries:** `mark3labs/mcp-go v1.5` for MCP, `opensearch-project/opensearch-go/v4` for the
   client, `VictoriaMetrics/metrics` for Prometheus, `pelletier/go-toml/v2` for TOML,
   `spf13/cobra` + `charm.land/fang/v2` for the command line (see §6, "Command-line surface").
+  Each module enters `go.mod` in the change that first imports it. A requirement that nothing
+  imports is not a dependency yet: it is a line that the next `go mod tidy` deletes, taking the
+  later change that assumed it down with it.
 - **One cluster per process.** The URL list is the set of nodes of a single cluster, not
   different clusters.
 
@@ -737,6 +740,10 @@ Therefore `[metrics] listen_addr` starts a separate HTTP listener with only `/me
   `validation`.
 - `validation_errors` and `write_blocked` are incremented in the same places where the error is
   produced, so they cannot diverge from an actual rejection.
+- The scrape carries the tables above and nothing else. `VictoriaMetrics/metrics` can also publish
+  `go_*` and `process_*` series; that is turned off, because those rows appear in no table here, so
+  a scrape carrying them cannot be checked against this section. Turning them on is a change to
+  this section, not a flag flip in one call site.
 
 ## 8. Decisions
 
