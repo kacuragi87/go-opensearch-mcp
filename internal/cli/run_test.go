@@ -1,0 +1,290 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/spf13/pflag"
+)
+
+// writeConfig puts a TOML document in the test's temp dir and returns its path.
+// A real file is used rather than a fake loader because the precedence chain is
+// exactly "Load, then env, then flags" — stubbing Load would leave the only
+// interesting seam untested.
+func writeConfig(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	return path
+}
+
+// parseFlags builds the flag surface from a command line, the way cobra does
+// before RunE runs.
+func parseFlags(t *testing.T, args []string) *FlagValues {
+	t.Helper()
+	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+	values := Flags(fs)
+	if err := fs.Parse(args); err != nil {
+		t.Fatalf("parse %v: %v", args, err)
+	}
+	return values
+}
+
+// TestLoadConfigPrecedence is the task's central contract in one place:
+// flags > env > file, with each source winning only the keys it actually sets.
+// Every layer sets a different field in each scenario, so a swapped call order
+// changes the result instead of being masked by one source overwriting the
+// whole struct.
+func TestLoadConfigPrecedence(t *testing.T) {
+	const file = `
+[server]
+transport  = "http"
+host       = "0.0.0.0"
+port       = 9100
+log_level  = "warn"
+log_format = "json"
+
+[opensearch]
+url = ["https://file-node:9200"]
+`
+	tests := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want func(t *testing.T, cfg configSnapshot)
+	}{
+		{
+			name: "file only",
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.port != 9100 || cfg.host != "0.0.0.0" || cfg.transport != "http" {
+					t.Errorf("cfg = %+v; want the file's values", cfg)
+				}
+				// The defaults are info/text, so these two also prove Load ran at
+				// all rather than the test passing on Defaults().
+				if cfg.logLevel != "warn" || cfg.logFormat != "json" {
+					t.Errorf("log = %q/%q; want warn/json from the file", cfg.logLevel, cfg.logFormat)
+				}
+			},
+		},
+		{
+			name: "env beats file",
+			env:  map[string]string{"MCP_PORT": "9200", "MCP_LOG_LEVEL": "error"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.port != 9200 {
+					t.Errorf("port = %d; want 9200 (env beats file)", cfg.port)
+				}
+				if cfg.logLevel != "error" {
+					t.Errorf("log_level = %q; want error (env beats file)", cfg.logLevel)
+				}
+				// A key env does not set must keep the file's value.
+				if cfg.host != "0.0.0.0" || cfg.transport != "http" || cfg.logFormat != "json" {
+					t.Errorf("cfg = %+v; env clobbered keys it did not set", cfg)
+				}
+			},
+		},
+		{
+			name: "flag beats env",
+			args: []string{"--port", "9300"},
+			env:  map[string]string{"MCP_PORT": "9200"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.port != 9300 {
+					t.Errorf("port = %d; want 9300 (flag beats env)", cfg.port)
+				}
+			},
+		},
+		{
+			name: "flag beats file on a key env left alone",
+			args: []string{"--transport", "stdio"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.transport != "stdio" {
+					t.Errorf("transport = %q; want stdio (flag beats file)", cfg.transport)
+				}
+				if cfg.port != 9100 {
+					t.Errorf("port = %d; want 9100 from the file", cfg.port)
+				}
+			},
+		},
+		{
+			// --host and --log-format get their own case because each has its
+			// own Changed guard: a guard wired to the wrong flag name leaves the
+			// source value in place and no other case would notice.
+			name: "flag beats env for host and log-format",
+			args: []string{"--host", "10.0.0.5", "--log-format", "text"},
+			env:  map[string]string{"MCP_HOST": "192.0.2.1", "MCP_LOG_FORMAT": "json"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.host != "10.0.0.5" {
+					t.Errorf("host = %q; want 10.0.0.5 (flag beats env)", cfg.host)
+				}
+				if cfg.logFormat != "text" {
+					t.Errorf("log_format = %q; want text (flag beats env)", cfg.logFormat)
+				}
+			},
+		},
+	}
+
+	path := writeConfig(t, file)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--config", path}, tc.args...)
+			flags := parseFlags(t, args)
+
+			cfg, _, err := loadConfig(flags, lookupFrom(tc.env))
+			if err != nil {
+				t.Fatalf("loadConfig: %v", err)
+			}
+			tc.want(t, configSnapshot{
+				transport: cfg.Server.Transport,
+				host:      cfg.Server.Host,
+				port:      cfg.Server.Port,
+				logLevel:  cfg.Server.LogLevel,
+				logFormat: cfg.Server.LogFormat,
+			})
+		})
+	}
+}
+
+// configSnapshot keeps the assertions above readable: Config is large, and
+// printing all of it on failure hides the field that actually changed.
+type configSnapshot struct {
+	transport, host     string
+	port                int
+	logLevel, logFormat string
+}
+
+// TestLoadConfigDefaultsWithoutFileOrEnv pins the base layer: with no file and no
+// env, the answer is Defaults() and the flag layer adds only what was set.
+func TestLoadConfigDefaultsWithoutFileOrEnv(t *testing.T) {
+	cfg, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(nil))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Errorf("warnings = %v; want none", warnings)
+	}
+	if cfg.Server.Transport != "stdio" || cfg.Server.Port != 9900 {
+		t.Errorf("cfg = %+v; want the defaults", cfg.Server)
+	}
+}
+
+// TestLoadConfigMissingFileExitsTwo keeps a typo in --config from silently
+// starting on defaults: the error must be a usage error, not a runtime one.
+func TestLoadConfigMissingFileExitsTwo(t *testing.T) {
+	flags := parseFlags(t, []string{"--config", filepath.Join(t.TempDir(), "nope.toml")})
+
+	_, _, err := loadConfig(flags, lookupFrom(nil))
+	if err == nil {
+		t.Fatal("loadConfig accepted a missing file")
+	}
+	var exit *ExitError
+	if !errors.As(err, &exit) || exit.Code != 2 {
+		t.Errorf("err = %v; want an *ExitError with code 2", err)
+	}
+}
+
+// TestLoadConfigReturnsEnvWarnings is the plumbing the warning contract rests
+// on: the removed-key warnings must survive loadConfig so runServer can print
+// them before validation runs.
+func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
+	_, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(map[string]string{
+		"OPENSEARCH_MODE": "multi",
+	}))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "OPENSEARCH_MODE") {
+		t.Fatalf("warnings = %v; want one naming OPENSEARCH_MODE", warnings)
+	}
+}
+
+// TestRunServerWritesNothingToStdout is the §6 output-discipline rule at the only
+// place Task 4 can observe it. In stdio mode stdout is the JSON-RPC channel, so a
+// startup banner is protocol corruption; the server itself arrives in Task 6, and
+// this test is what stops a debugging print from surviving into it.
+func TestRunServerWritesNothingToStdout(t *testing.T) {
+	// Only OPENSEARCH_URL is set, and only for this test. Ambient OPENSEARCH_*
+	// variables can add warnings to stderr, which is why nothing is asserted
+	// about stderr here.
+	t.Setenv("OPENSEARCH_URL", "https://localhost:9200")
+
+	root, out, _ := newTestRoot(t)
+	if err := Execute(context.Background(), root, []string{}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("stdout = %q; want nothing (stdio mode uses it for JSON-RPC)", got)
+	}
+}
+
+// TestRunServerValidationErrorExitsTwo covers the path Execute takes on a bad
+// config: exit 2, one line of error, and still nothing on stdout.
+func TestRunServerValidationErrorExitsTwo(t *testing.T) {
+	t.Setenv("OPENSEARCH_URL", "")
+
+	root, out, errOut := newTestRoot(t)
+	err := Execute(context.Background(), root, []string{})
+	if err == nil {
+		t.Fatal("want an error with no URL configured")
+	}
+	if code := exitCodeOf(err); code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("stdout = %q; want nothing", got)
+	}
+	if !strings.Contains(errOut.String(), "opensearch.url") {
+		t.Errorf("stderr = %q; want it to name opensearch.url", errOut.String())
+	}
+}
+
+// TestRunStrayArgumentExitsTwo pins the exit-code table for the one error cobra
+// does not route through FlagErrorFunc. Without the Args wrapper this exits 1,
+// because the error is an ordinary one and exitCodeOf defaults to a runtime
+// failure.
+func TestRunStrayArgumentExitsTwo(t *testing.T) {
+	root, _, errOut := newTestRoot(t)
+	err := Execute(context.Background(), root, []string{"extra"})
+	if err == nil {
+		t.Fatal("want an error for a stray positional argument")
+	}
+	if code := exitCodeOf(err); code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	// fang's error handler prints regardless of SilenceErrors, which only stops
+	// cobra from printing the same thing a second time.
+	if !strings.Contains(errOut.String(), "extra") {
+		t.Errorf("stderr = %q; want it to name the stray argument", errOut.String())
+	}
+}
+
+// TestRunServerWarningsPrecedeValidation pins the ordering the report and the
+// plan both claim: a migrated manifest missing its URL must see the "not ported"
+// warning as well as the validation error, because the warning explains a
+// setting the user is looking at right now.
+func TestRunServerWarningsPrecedeValidation(t *testing.T) {
+	t.Setenv("OPENSEARCH_URL", "")
+	t.Setenv("OPENSEARCH_MODE", "multi")
+
+	root, _, errOut := newTestRoot(t)
+	if err := Execute(context.Background(), root, []string{}); err == nil {
+		t.Fatal("want a validation error with no URL configured")
+	}
+
+	text := errOut.String()
+	warningAt := strings.Index(text, "OPENSEARCH_MODE")
+	errorAt := strings.Index(text, "opensearch.url")
+	if warningAt < 0 {
+		t.Fatalf("stderr = %q; want the OPENSEARCH_MODE warning", text)
+	}
+	if errorAt < 0 {
+		t.Fatalf("stderr = %q; want the opensearch.url error", text)
+	}
+	if warningAt > errorAt {
+		t.Errorf("validation error was printed before the warning:\n%s", text)
+	}
+}

@@ -1,7 +1,11 @@
 package cli
 
 import (
+	"fmt"
+	"os"
+
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/spf13/cobra"
 )
 
@@ -9,11 +13,19 @@ import (
 // empty in this task; Task 6 adds the config, logger and server.
 type Deps struct{}
 
-// NewRootCommand is the single exported entry point for the command tree. Task 4
-// adds the flag binding and Task 6 the RunE that starts the server.
+// NewRootCommand is the single exported entry point for the command tree: it
+// builds the tree, binds the flag surface to it, and points RunE at the startup
+// path. The flag values are locals captured by the closure rather than a field
+// on Deps: Deps is copied by value, so a field written here would be invisible
+// to the caller, and a pointer field would let a caller rebind flags on a tree
+// that already owns them.
 func NewRootCommand(deps Deps) *cobra.Command {
-	_ = deps
-	return newRootCommand()
+	root := newRootCommand()
+	flags := Flags(root.Flags())
+	root.RunE = func(cmd *cobra.Command, _ []string) error {
+		return runServer(cmd, deps, flags)
+	}
+	return root
 }
 
 // newRootCommand builds the tree itself: names, usage text, argument policy,
@@ -26,7 +38,15 @@ func newRootCommand() *cobra.Command {
 		Short: "MCP server for OpenSearch",
 		Long: "MCP server for OpenSearch.\n\n" +
 			"Speaks the Model Context Protocol over stdio (default) or streamable HTTP.",
-		Args:          cobra.NoArgs,
+		// A stray positional argument is a usage error, so it must exit 2 like an
+		// unknown flag. cobra returns the Args error without passing through
+		// FlagErrorFunc, so the classification has to happen here.
+		Args: func(cmd *cobra.Command, args []string) error {
+			if err := cobra.NoArgs(cmd, args); err != nil {
+				return &ExitError{Code: 2, Err: err}
+			}
+			return nil
+		},
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
@@ -38,4 +58,58 @@ func newRootCommand() *cobra.Command {
 		return &ExitError{Code: 2, Err: err}
 	})
 	return root
+}
+
+// runServer resolves the configuration and validates it. The server itself
+// arrives in Task 6, which is why nothing is started here; strictly for that
+// reason, nothing is printed either (see loadConfig).
+func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
+	cfg, warnings, err := loadConfig(flags, os.LookupEnv)
+	if err != nil {
+		return err
+	}
+
+	// No logger yet: Task 5 replaces these warnings with log.Warn once
+	// logging.New exists. They must be written before validation runs: a
+	// migrated manifest whose URL is also missing has to see both the
+	// "not ported" warning and the validation error, not just the latter.
+	for _, w := range warnings {
+		fmt.Fprintln(cmd.ErrOrStderr(), w)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		return &ExitError{Code: 2, Err: err}
+	}
+	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
+	// channel (spec §6, "Output discipline"), so any startup banner here would
+	// be protocol corruption; Task 6 is where something legitimate starts
+	// writing there.
+	return nil
+}
+
+// loadConfig resolves the three configuration sources in precedence order — file,
+// then env, then flags — and returns the result with the env warnings. It is
+// separate from runServer for two reasons: precedence is the whole deliverable
+// of this task and is untestable through a stdout banner, and the environment is
+// a parameter so a test can be hermetic on a machine that exports OPENSEARCH_*.
+//
+// Precedence is the order of these calls and nothing else: Load writes the file
+// over the defaults, ApplyEnvStrict overwrites with env, Apply overwrites with
+// flags. No step merges, so "env replaces the list" needs no special case, and a
+// flag the user did not set cannot undo an env value.
+func loadConfig(flags *FlagValues, lookup func(string) (string, bool)) (config.Config, []string, error) {
+	cfg := config.Defaults()
+	if path := *flags.ConfigPath; path != "" {
+		loaded, err := config.Load(path)
+		if err != nil {
+			return config.Config{}, nil, &ExitError{Code: 2, Err: err}
+		}
+		cfg = loaded
+	}
+	warnings, err := config.ApplyEnvStrict(&cfg, lookup)
+	if err != nil {
+		return config.Config{}, nil, &ExitError{Code: 2, Err: err}
+	}
+	flags.Apply(&cfg)
+	return cfg, warnings, nil
 }
