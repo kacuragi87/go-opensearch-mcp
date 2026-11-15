@@ -30,6 +30,10 @@ const (
 // duration_ms is fractional: 1.5 means a 1500µs call. Rounding to whole
 // milliseconds would report every fast tool as 0 and erase the difference
 // between a cheap lookup and one that is merely not slow yet.
+//
+// log must be a logger built by New; a nil *slog.Logger panics in every helper
+// here, and Deps.Log is always populated, so the precondition is stated rather
+// than checked on the hot path.
 func ToolCalled(log *slog.Logger, tool string, duration time.Duration, err error) {
 	attrs := []slog.Attr{
 		slog.String("event_type", eventToolCall),
@@ -59,6 +63,11 @@ func ConfigLoaded(log *slog.Logger, transport string, tools, categories int) {
 // It is logged at error level even when the caller also returns the error for
 // fang to print: the styled line goes to the terminal, while this record is what
 // ends up in a collected log with the event_type the alerts key on.
+//
+// err must be non-nil, and log must be a logger built by New. Unlike ToolCalled,
+// a nil error here is a programming mistake rather than a successful call: there
+// is no "startup succeeded" record to write instead, so omitting the field would
+// produce a startup_error with nothing to diagnose.
 func StartupFailed(log *slog.Logger, err error) {
 	log.LogAttrs(context.Background(), slog.LevelError, "startup failed", []slog.Attr{
 		slog.String("event_type", eventStartupError),

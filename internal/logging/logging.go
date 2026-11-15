@@ -24,10 +24,12 @@ import (
 // would write past that buffer, so the writer has to be a parameter even though
 // the production call site could have used the default.
 //
-// An unknown level or format falls back to info/text instead of failing: config
-// validation already rejects those values with a usage error (exit 2), so
-// reaching this fallback means someone built a logger without validating first,
-// and refusing to log at all would be worse than logging at the default.
+// An unknown level or format falls back to info/text instead of failing. That
+// fallback is reachable, not defensive: runServer builds this logger *before*
+// cfg.Validate, so --log-level verbose emits the env warnings at info and only
+// then exits 2 with the validation error. Logging the warnings at all is worth
+// more than refusing to log them because the level was misspelled, and it keeps
+// the ordering promise (warnings precede the error) intact for that case too.
 func New(w io.Writer, level, format string) *slog.Logger {
 	if w == nil {
 		w = os.Stderr

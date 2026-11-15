@@ -11,17 +11,24 @@ import (
 	"time"
 )
 
-// TestNewNilWriterUsesStderr is the production wiring: nil means "the process's
-// stderr", because cli.Run builds a logger before it has a command to ask for a
-// writer. os.Stderr is swapped for a pipe rather than inspected, since that is
-// the only way to observe which stream the handler chose.
+// TestNewNilWriterUsesStderr pins the nil meaning every later task relies on:
+// tasks 6, 9, 16 and 17 construct their loggers as New(nil, "error", "text") in
+// tests, where there is no command to ask for a writer. os.Stderr is swapped for
+// a pipe rather than inspected, since that is the only way to observe which
+// stream the handler chose.
+//
+// This mutates a process global, so it must never be combined with t.Parallel.
 func TestNewNilWriterUsesStderr(t *testing.T) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		t.Fatalf("pipe: %v", err)
 	}
+	t.Cleanup(func() { _ = r.Close() })
+
 	old := os.Stderr
 	os.Stderr = w
+	// Restore immediately after the write, before any assertion can fail: a
+	// t.Fatalf below would otherwise print to the closed pipe.
 	t.Cleanup(func() { os.Stderr = old })
 
 	log := New(nil, "info", "text")
@@ -30,6 +37,8 @@ func TestNewNilWriterUsesStderr(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatalf("close pipe: %v", err)
 	}
+	os.Stderr = old
+
 	out, err := io.ReadAll(r)
 	if err != nil {
 		t.Fatalf("read pipe: %v", err)
@@ -119,6 +128,62 @@ func TestTextFormatIsNotJSON(t *testing.T) {
 	}
 }
 
+// TestParseLevelAcceptsEveryConfigValue pins the whole mapping, not just the
+// fallback. Tasks 6/9/16/17 build their loggers with "error" expecting silence,
+// so a wrong case there would spam stderr in every test run without failing
+// anything. Asserted through the handler rather than parseLevel itself, so the
+// comparison against slog's own ordering is what is tested.
+func TestParseLevelAcceptsEveryConfigValue(t *testing.T) {
+	// The threshold each spelling must produce, observed as "is WARN emitted".
+	for _, tc := range []struct {
+		level     string
+		emitWarn  bool
+		emitInfo  bool
+		emitDebug bool
+	}{
+		{"debug", true, true, true},
+		{"info", true, true, false},
+		{"warn", true, false, false},
+		{"error", false, false, false},
+		{"verbose", true, true, false}, // unknown falls back to info
+	} {
+		t.Run(tc.level, func(t *testing.T) {
+			var buf bytes.Buffer
+			log := New(&buf, tc.level, "json")
+			log.Debug("d")
+			log.Info("i")
+			log.Warn("w")
+
+			got := buf.String()
+			for _, want := range []struct {
+				name string
+				on   bool
+				text string
+			}{
+				{"debug", tc.emitDebug, `"msg":"d"`},
+				{"info", tc.emitInfo, `"msg":"i"`},
+				{"warn", tc.emitWarn, `"msg":"w"`},
+			} {
+				if present := strings.Contains(got, want.text); present != want.on {
+					t.Errorf("%s emitted = %v; want %v (output %q)", want.name, present, want.on, got)
+				}
+			}
+		})
+	}
+}
+
+// TestAddSourceIsOff pins the record shape the spec allows: event_type already
+// identifies the record, and a source location on every line is noise. Without
+// this, flipping AddSource to true fails nothing.
+func TestAddSourceIsOff(t *testing.T) {
+	var buf bytes.Buffer
+	New(&buf, "info", "json").Info("hello")
+
+	if m := decodeLine(t, &buf); m["source"] != nil {
+		t.Errorf("source = %v; want the field absent", m["source"])
+	}
+}
+
 // TestConfigLoadedRecordsTheRegistrySize pins the second event, which the brief's
 // tests above never call: `tools` and `categories` are both ints, so swapping
 // them compiles and produces a record that reads plausibly while being wrong.
@@ -166,10 +231,12 @@ func TestStartupFailedRecordsTheError(t *testing.T) {
 	}
 }
 
-// TestEventTypeIsAlwaysPresent is the invariant the spec states and every
+// TestEventTypeIsAlwaysPresent pins the invariant the spec states and every
 // dashboard depends on: the three events are distinguishable by this field
-// alone. Checked across all of them rather than one at a time so a new helper
-// added later is caught by the same test.
+// alone. The per-event tests above assert the same field with their other
+// attributes; this table is here so the three values are visible in one place,
+// and so adding a fourth event means touching one list rather than guessing
+// where to add a test.
 func TestEventTypeIsAlwaysPresent(t *testing.T) {
 	for _, tc := range []struct {
 		name string

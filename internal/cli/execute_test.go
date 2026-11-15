@@ -33,12 +33,20 @@ func TestMain(m *testing.M) {
 // newTestRoot builds the command tree with stdout and stderr kept apart: whether
 // a line went to the protocol channel or the log channel is exactly what Task 6
 // has to get right, so the two buffers must not be merged here.
+//
+// stdin is an empty reader, not os.Stdin. Once runServer starts a real stdio
+// server, a test that reaches the success path would otherwise read the test
+// binary's own stdin: under `go test` that is usually /dev/null, but a developer
+// running the suite from a terminal with input pending would hang the test. An
+// exhausted reader makes the stdio session return immediately, which is the
+// behaviour every one of these tests assumes.
 func newTestRoot(t *testing.T) (*cobra.Command, *strings.Builder, *strings.Builder) {
 	t.Helper()
 	var out, errOut strings.Builder
 	root := NewRootCommand(Deps{})
 	root.SetOut(&out)
 	root.SetErr(&errOut)
+	root.SetIn(strings.NewReader(""))
 	return root, &out, &errOut
 }
 

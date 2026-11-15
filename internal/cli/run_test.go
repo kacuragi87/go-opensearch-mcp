@@ -320,3 +320,49 @@ func TestRunServerWarningsPrecedeValidation(t *testing.T) {
 		t.Errorf("validation error was printed before the warning:\n%s", text)
 	}
 }
+
+// TestRunServerInvalidLevelStillWarnsThenExitsTwo pins the behaviour that makes
+// logging.New's fallback reachable rather than defensive. runServer builds the
+// logger before cfg.Validate, so a misspelled level logs the warnings at the
+// info fallback and only then fails validation. Both halves matter: dropping the
+// warning would lose the "not ported" explanation, and not exiting 2 would accept
+// a typo the flag layer is supposed to reject.
+func TestRunServerInvalidLevelStillWarnsThenExitsTwo(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OPENSEARCH_MODE", "multi")
+
+	root, _, errOut := newTestRoot(t)
+	err := Execute(context.Background(), root, []string{"--log-level", "verbose"})
+	if err == nil {
+		t.Fatal("want an error for an unknown log level")
+	}
+	if code := exitCodeOf(err); code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+
+	text := errOut.String()
+	if !strings.Contains(text, "OPENSEARCH_MODE") {
+		t.Errorf("stderr = %q; want the warning even though the level is invalid", text)
+	}
+	if !strings.Contains(text, "log_level") {
+		t.Errorf("stderr = %q; want the log_level validation error", text)
+	}
+}
+
+// TestRunServerLogLevelErrorSilencesWarnings pins the deliberate consequence of
+// routing env warnings through slog: the resolved level governs them. A future
+// change to fmt.Fprintln would make warnings appear despite --log-level error,
+// which is the opposite of "the flag wins over the file".
+func TestRunServerLogLevelErrorSilencesWarnings(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OPENSEARCH_MODE", "multi")
+	t.Setenv("OPENSEARCH_URL", "https://localhost:9200")
+
+	root, _, errOut := newTestRoot(t)
+	if err := Execute(context.Background(), root, []string{"--log-level", "error"}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if strings.Contains(errOut.String(), "OPENSEARCH_MODE") {
+		t.Errorf("stderr = %q; --log-level error must silence the warning", errOut.String())
+	}
+}
