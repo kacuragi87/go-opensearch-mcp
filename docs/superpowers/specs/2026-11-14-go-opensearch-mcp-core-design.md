@@ -345,36 +345,64 @@ only lists the ones that differ from the defaults.
 
 ### Environment variables
 
-The naming scheme is `OPENSEARCH_<PATH>` in upper case. Where a name already exists in the
-Python version, it is preserved verbatim: that is a compatibility contract, and existing IDE
-configs and container manifests keep working. For settings Python does not have, the name is
-derived by the same rule.
+**The prefix names what is configured, not what the server talks to.** Two prefixes exist:
 
-| TOML | Env |
-|---|---|
-| `opensearch.url` | `OPENSEARCH_URL` (comma-separated) |
-| `opensearch.username` / `password` | `OPENSEARCH_USERNAME` / `OPENSEARCH_PASSWORD` |
-| `opensearch.no_auth` | `OPENSEARCH_NO_AUTH` |
-| `opensearch.ssl_verify` | `OPENSEARCH_SSL_VERIFY` |
-| `opensearch.ca_cert_path` | `OPENSEARCH_CA_CERT_PATH` |
-| `opensearch.client_cert_path` / `client_key_path` | `OPENSEARCH_CLIENT_CERT_PATH` / `OPENSEARCH_CLIENT_KEY_PATH` |
-| `opensearch.timeout` / `query_timeout` | `OPENSEARCH_TIMEOUT` / `OPENSEARCH_QUERY_TIMEOUT` |
-| `opensearch.max_response_size` | `OPENSEARCH_MAX_RESPONSE_SIZE` |
-| `opensearch.discover_nodes` | `OPENSEARCH_DISCOVER_NODES` |
-| `opensearch.version_probe_timeout` | `OPENSEARCH_VERSION_PROBE_TIMEOUT` |
-| `tools.allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE`, alias `OPENSEARCH_ALLOW_WRITE` |
-| `tools.enabled_tools` / `disabled_tools` | `OPENSEARCH_ENABLED_TOOLS` / `OPENSEARCH_DISABLED_TOOLS` |
-| `tools.enabled_tools_regex` / `disabled_tools_regex` | `OPENSEARCH_ENABLED_TOOLS_REGEX` / `OPENSEARCH_DISABLED_TOOLS_REGEX` |
-| `tools.enabled_categories` / `disabled_categories` | `OPENSEARCH_ENABLED_CATEGORIES` / `OPENSEARCH_DISABLED_CATEGORIES` |
-| `tools.categories` | `OPENSEARCH_TOOL_CATEGORIES` (JSON object) |
-| `server.transport` | `OPENSEARCH_TRANSPORT` (`stdio` / `http`; in Python only the `--transport` flag, values `stdio` / `stream`) |
-| `server.host` / `port` | `OPENSEARCH_HOST` / `OPENSEARCH_PORT` |
-| `server.log_level` / `log_format` | `OPENSEARCH_LOG_LEVEL` / `OPENSEARCH_LOG_FORMAT` |
-| `metrics.listen_addr` | `OPENSEARCH_METRICS_LISTEN_ADDR` |
+- `OPENSEARCH_*` — a setting of the cluster connection or of the tool set that acts on it:
+  URL, credentials, TLS, timeouts, the response size cap, tool filters.
+- `MCP_*` — a setting of this MCP server itself: which transport it runs, where it listens, how
+  it logs, where it publishes metrics. None of these has anything to do with OpenSearch, and
+  calling them `OPENSEARCH_HOST` would be actively misleading — that name reads as "the cluster's
+  host", while it actually means "the address this server binds to".
+
+Where a name already exists in the Python version, it is preserved verbatim regardless of the
+prefix rule: that is a compatibility contract, and existing IDE configs and container manifests
+keep working. The Python server has exactly these `OPENSEARCH_*` variables and nothing else.
+Transport, host, port, and log format are **flags only** there:
+
+```
+--transport, --host, --port, --log-format, --debug, --mode, --profile, --config
+```
+
+So `OPENSEARCH_TRANSPORT`, `OPENSEARCH_HOST`, `OPENSEARCH_PORT`, `OPENSEARCH_LOG_LEVEL` and
+`OPENSEARCH_LOG_FORMAT` do **not** exist in Python and must not be presented as compatibility
+names. They are new, and they take the `MCP_` prefix.
+
+| TOML | Env | Source |
+|---|---|---|
+| `opensearch.url` | `OPENSEARCH_URL` (comma-separated) | Python |
+| `opensearch.username` / `password` | `OPENSEARCH_USERNAME` / `OPENSEARCH_PASSWORD` | Python |
+| `opensearch.no_auth` | `OPENSEARCH_NO_AUTH` | Python |
+| `opensearch.ssl_verify` | `OPENSEARCH_SSL_VERIFY` | Python |
+| `opensearch.ca_cert_path` | `OPENSEARCH_CA_CERT_PATH` | Python |
+| `opensearch.client_cert_path` / `client_key_path` | `OPENSEARCH_CLIENT_CERT_PATH` / `OPENSEARCH_CLIENT_KEY_PATH` | Python |
+| `opensearch.timeout` / `query_timeout` | `OPENSEARCH_TIMEOUT` / `OPENSEARCH_QUERY_TIMEOUT` | Python |
+| `opensearch.max_response_size` | `OPENSEARCH_MAX_RESPONSE_SIZE` | Python |
+| `tools.allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE`, alias `OPENSEARCH_ALLOW_WRITE` | Python |
+| `tools.enabled_tools` / `disabled_tools` | `OPENSEARCH_ENABLED_TOOLS` / `OPENSEARCH_DISABLED_TOOLS` | Python |
+| `tools.enabled_tools_regex` / `disabled_tools_regex` | `OPENSEARCH_ENABLED_TOOLS_REGEX` / `OPENSEARCH_DISABLED_TOOLS_REGEX` | Python |
+| `tools.enabled_categories` / `disabled_categories` | `OPENSEARCH_ENABLED_CATEGORIES` / `OPENSEARCH_DISABLED_CATEGORIES` | Python |
+| `tools.categories` | `OPENSEARCH_TOOL_CATEGORIES` (JSON object) | Python |
+| `opensearch.discover_nodes` | `OPENSEARCH_DISCOVER_NODES` | new, cluster |
+| `opensearch.version_probe_timeout` | `OPENSEARCH_VERSION_PROBE_TIMEOUT` | new, cluster |
+| `server.transport` | `MCP_TRANSPORT` (`stdio` / `http`) | new, server |
+| `server.host` | `MCP_HOST` | new, server |
+| `server.port` | `MCP_PORT` | new, server |
+| `server.log_level` | `MCP_LOG_LEVEL` | new, server |
+| `server.log_format` | `MCP_LOG_FORMAT` | new, server |
+| `metrics.listen_addr` | `MCP_METRICS_LISTEN_ADDR` | new, server |
+
+The three `server.*` names that are new in Go get the `MCP_` prefix even though their flags
+(`--transport`, `--host`, `--port`) keep the Python spelling. A user migrating from Python passes
+flags and never notices; a user writing a Compose file gets a name that says what it does.
 
 Lists in env are comma-separated. If a key is set both in the file and in env, **env replaces
 the value entirely** rather than extending it: otherwise "env beats the file" turns into an
 unpredictable merge. Tool names in env are matched case-insensitively against the registry.
+
+The `MCP_` names must be checked for collisions with the MCP ecosystem before release: the
+protocol has no reserved environment namespace, but a client that sets `MCP_HOST` for its own
+purposes would silently reconfigure this server. If that turns out to be a real risk, the escape
+hatch is the `--config` file, which is the reason the file expresses the entire configuration.
 
 ### What is not ported from the Python config
 
