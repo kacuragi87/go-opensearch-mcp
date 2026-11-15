@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // This file is the env layer of the documented precedence order (flags > env >
@@ -22,8 +23,10 @@ import (
 // also accepted the shorter alias.
 const envAllowWrite = "OPENSEARCH_SETTINGS_ALLOW_WRITE"
 
-// envAllowWriteAlias is accepted because Python accepted it, but it yields to
-// envAllowWrite so that the two spellings can never contradict each other.
+// envAllowWriteAlias is the shorter spelling from Python-era manifests. Python
+// itself only read the long form (and with a default of "true", not "false"), so
+// this is a convenience the spec mandates rather than a compatibility name; it
+// still yields to envAllowWrite so the two can never contradict each other.
 const envAllowWriteAlias = "OPENSEARCH_ALLOW_WRITE"
 
 // envRemovedPrefix covers the whole memory_* family from the Python config. It is
@@ -35,6 +38,10 @@ const envRemovedPrefix = "OPENSEARCH_MEMORY_"
 // is the only place that decides which variables exist and in what order they are
 // applied; keeping it in one shape is what lets ApplyEnv and ApplyEnvStrict share
 // a single pass.
+//
+// Exactly one of remove and apply is set: a removed key is warned about and never
+// applied, and every other key has an apply function. An entry with neither would
+// panic at startup, which is why the table has no such entry.
 type envBinding struct {
 	key string
 	// alias is a second spelling of the same setting; key wins when both are set.
@@ -224,7 +231,10 @@ func envBindings() []envBinding {
 		}},
 
 		// Keys of features that are out of scope: configs copied from the Python
-		// server keep starting, but do not pretend these settings work.
+		// server keep starting, but do not pretend these settings work. The
+		// OPENSEARCH_ prefix follows the spec's naming (profile, serverless, aws_*);
+		// Python spelled some of them AWS_*, which are ambient names shared with
+		// every AWS process, so warning on those would be noise rather than help.
 		{key: "OPENSEARCH_MODE", remove: true},
 		{key: "OPENSEARCH_PROFILE", remove: true},
 		{key: "OPENSEARCH_SERVERLESS", remove: true},
@@ -236,6 +246,10 @@ func envBindings() []envBinding {
 		{key: "OPENSEARCH_HEADER_AUTH", remove: true},
 		{key: "OPENSEARCH_SSRF_GUARD", remove: true},
 		{key: "OPENSEARCH_ALLOW_AMBIENT_AWS_FALLBACK", remove: true},
+		// Python read this one; write policy is global in Go, so the per-category
+		// switch has nothing to configure. Silence here would leave a migrated
+		// manifest believing its write restrictions still apply.
+		{key: "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", remove: true},
 	}
 }
 
@@ -252,15 +266,18 @@ func setBool(field func(*Config) *bool) func(*Config, string) error {
 	}
 }
 
-// setDuration adapts a Duration field, going through Duration.UnmarshalText so
-// env and TOML agree on what a duration string is.
+// setDuration adapts a Duration field. It parses directly instead of going
+// through Duration.UnmarshalText because the two audiences differ: an env value
+// needs "want a duration such as 30s" for a bare "30", while a TOML error already
+// carries the file and line. Wrapping UnmarshalText produced
+// `invalid OPENSEARCH_TIMEOUT: invalid duration "30": missing unit in duration`.
 func setDuration(field func(*Config) *Duration) func(*Config, string) error {
 	return func(c *Config, raw string) error {
-		var d Duration
-		if err := d.UnmarshalText([]byte(raw)); err != nil {
-			return err
+		v, err := time.ParseDuration(raw)
+		if err != nil {
+			return fmt.Errorf("want a duration such as 30s or 5m, got %q", raw)
 		}
-		*field(c) = d
+		*field(c) = Duration(v)
 		return nil
 	}
 }
@@ -281,7 +298,14 @@ func splitList(raw string) []string {
 // parseCategories reads the JSON object form env uses for user-defined
 // categories, because a nested map has no comma-separated spelling that stays
 // readable. The whole map is replaced: env never merges with the file.
+//
+// A whitespace-only value means "no categories", not malformed JSON: `-e VAR` in
+// Compose and an empty valueFrom in Kubernetes both produce one, and refusing to
+// start over a key the user did not really set would be worse than ignoring it.
 func parseCategories(raw string) (map[string]Category, error) {
+	if strings.TrimSpace(raw) == "" {
+		return map[string]Category{}, nil
+	}
 	var tools map[string][]string
 	if err := json.Unmarshal([]byte(raw), &tools); err != nil {
 		return nil, fmt.Errorf("want a JSON object of category name to tool list: %w", err)
@@ -303,6 +327,10 @@ func removedWarning(key string) string {
 // removedPrefixKeys finds the open-ended removed family (OPENSEARCH_MEMORY_*) in
 // the environment. alreadyWarned keeps a key that is also named explicitly from
 // producing a second warning; the result is sorted so the log order is stable.
+//
+// It records into alreadyWarned as it goes, so a caller passing the same map to
+// two scans gets no duplicates. The mutation is deliberate and private to this
+// file: the function never leaves the package.
 func removedPrefixKeys(environ []string, alreadyWarned map[string]bool) []string {
 	var keys []string
 	for _, entry := range environ {

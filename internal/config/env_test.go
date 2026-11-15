@@ -2,6 +2,8 @@ package config
 
 import (
 	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,10 +129,217 @@ func TestApplyEnvRemovedKeysWarnOnce(t *testing.T) {
 		"OPENSEARCH_MODE":       "multi",
 		"OPENSEARCH_PROFILE":    "prod",
 		"OPENSEARCH_AWS_REGION": "us-east-1",
+		// Python read this one and the spec drops the feature, so a migrated
+		// manifest must be told rather than silently ignored.
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES": "finops",
 	}))
 
-	if len(warnings) != 3 {
-		t.Fatalf("got %d warnings; want 3: %v", len(warnings), warnings)
+	if len(warnings) != 4 {
+		t.Fatalf("got %d warnings; want 4: %v", len(warnings), warnings)
+	}
+}
+
+// TestApplyEnvToolCategoriesSetButEmptyMeansNone pins the difference between "no
+// categories" and "malformed JSON". An empty value is what `-e VAR` in Compose or
+// an empty valueFrom in Kubernetes produces, and turning that into exit 2 would
+// make the server refuse to start over a key the user did not really set.
+func TestApplyEnvToolCategoriesSetButEmptyMeansNone(t *testing.T) {
+	for _, raw := range []string{"", " ", "\n"} {
+		cfg := Defaults()
+		if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+			"OPENSEARCH_TOOL_CATEGORIES": raw,
+		})); err != nil {
+			t.Fatalf("OPENSEARCH_TOOL_CATEGORIES=%q returned %v; want no error", raw, err)
+		}
+		if len(cfg.Tools.Categories) != 0 {
+			t.Errorf("OPENSEARCH_TOOL_CATEGORIES=%q gave %v; want no categories",
+				raw, cfg.Tools.Categories)
+		}
+	}
+}
+
+// TestApplyEnvMalformedToolCategoriesStillFails keeps the leniency from swallowing
+// a real mistake: only a whitespace-only value is "none".
+func TestApplyEnvMalformedToolCategoriesStillFails(t *testing.T) {
+	cfg := Defaults()
+	if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+		"OPENSEARCH_TOOL_CATEGORIES": `{"finops":`,
+	})); err == nil {
+		t.Fatal("truncated JSON returned no error")
+	}
+}
+
+// TestEnvBindingsTargetFields is the table-level guard. A binding whose apply
+// function writes the wrong field is a silent misconfiguration: the value is
+// accepted, nothing errors, and the setting simply does not take effect. The
+// cert/key pair is the sharpest case, because both are strings on the same
+// struct and swapping them breaks mTLS without failing any other test.
+func TestEnvBindingsTargetFields(t *testing.T) {
+	all := map[string]string{
+		"OPENSEARCH_URL":                   "https://a:9200,https://b:9200",
+		"OPENSEARCH_USERNAME":              "admin",
+		"OPENSEARCH_PASSWORD":              "s3cret",
+		"OPENSEARCH_NO_AUTH":               "true",
+		"OPENSEARCH_SSL_VERIFY":            "false",
+		"OPENSEARCH_CA_CERT_PATH":          "/ca.crt",
+		"OPENSEARCH_CLIENT_CERT_PATH":      "/tls.crt",
+		"OPENSEARCH_CLIENT_KEY_PATH":       "/tls.key",
+		"OPENSEARCH_TIMEOUT":               "11s",
+		"OPENSEARCH_QUERY_TIMEOUT":         "12s",
+		"OPENSEARCH_MAX_RESPONSE_SIZE":     "4096",
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE":  "true",
+		"OPENSEARCH_ENABLED_TOOLS":         "ListIndexTool",
+		"OPENSEARCH_DISABLED_TOOLS":        "DeleteIndexTool",
+		"OPENSEARCH_ENABLED_TOOLS_REGEX":   "^Get",
+		"OPENSEARCH_DISABLED_TOOLS_REGEX":  "^Delete",
+		"OPENSEARCH_ENABLED_CATEGORIES":    "core_tools",
+		"OPENSEARCH_DISABLED_CATEGORIES":   "monitoring",
+		"OPENSEARCH_TOOL_CATEGORIES":       `{"finops":["GetAllocationTool"]}`,
+		"OPENSEARCH_DISCOVER_NODES":        "true",
+		"OPENSEARCH_VERSION_PROBE_TIMEOUT": "13s",
+		"MCP_TRANSPORT":                    "http",
+		"MCP_HOST":                         "0.0.0.0",
+		"MCP_PORT":                         "1234",
+		"MCP_LOG_LEVEL":                    "warn",
+		"MCP_LOG_FORMAT":                   "json",
+		"MCP_METRICS_LISTEN_ADDR":          "127.0.0.1:9095",
+	}
+
+	cfg := Defaults()
+	if _, err := ApplyEnvStrict(&cfg, lookupFrom(all)); err != nil {
+		t.Fatalf("ApplyEnvStrict: %v", err)
+	}
+
+	checks := []struct {
+		field string
+		got   any
+		want  any
+	}{
+		{"url", cfg.OpenSearch.URL, []string{"https://a:9200", "https://b:9200"}},
+		{"username", cfg.OpenSearch.Username, "admin"},
+		{"password", cfg.OpenSearch.Password, "s3cret"},
+		{"no_auth", cfg.OpenSearch.NoAuth, true},
+		{"ssl_verify", cfg.OpenSearch.SSLVerify, false},
+		{"ca_cert_path", cfg.OpenSearch.CACertPath, "/ca.crt"},
+		{"client_cert_path", cfg.OpenSearch.ClientCertPath, "/tls.crt"},
+		{"client_key_path", cfg.OpenSearch.ClientKeyPath, "/tls.key"},
+		{"timeout", time.Duration(cfg.OpenSearch.Timeout), 11 * time.Second},
+		{"query_timeout", time.Duration(cfg.OpenSearch.QueryTimeout), 12 * time.Second},
+		{"max_response_size", cfg.OpenSearch.MaxResponseSize, int64(4096)},
+		{"allow_write", cfg.Tools.AllowWrite, true},
+		{"enabled_tools", cfg.Tools.EnabledTools, []string{"ListIndexTool"}},
+		{"disabled_tools", cfg.Tools.DisabledTools, []string{"DeleteIndexTool"}},
+		{"enabled_tools_regex", cfg.Tools.EnabledToolsRegex, []string{"^Get"}},
+		{"disabled_tools_regex", cfg.Tools.DisabledToolsRegex, []string{"^Delete"}},
+		{"disabled_categories", cfg.Tools.DisabledCategories, []string{"monitoring"}},
+		{"discover_nodes", cfg.OpenSearch.DiscoverNodes, true},
+		{"version_probe_timeout", time.Duration(cfg.OpenSearch.VersionProbeTimeout), 13 * time.Second},
+		{"transport", cfg.Server.Transport, "http"},
+		{"host", cfg.Server.Host, "0.0.0.0"},
+		{"port", cfg.Server.Port, 1234},
+		{"log_level", cfg.Server.LogLevel, "warn"},
+		{"log_format", cfg.Server.LogFormat, "json"},
+		{"metrics listen_addr", cfg.Metrics.ListenAddr, "127.0.0.1:9095"},
+	}
+	for _, c := range checks {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s = %v; want %v", c.field, c.got, c.want)
+		}
+	}
+
+	if cfg.Tools.EnabledCategories == nil {
+		t.Fatal("enabled_categories is nil")
+	}
+	if want := []string{"core_tools"}; !equalSlices(*cfg.Tools.EnabledCategories, want) {
+		t.Errorf("enabled_categories = %v; want %v", *cfg.Tools.EnabledCategories, want)
+	}
+	if !equalSlices(cfg.Tools.Categories["finops"].Tools, []string{"GetAllocationTool"}) {
+		t.Errorf("categories[finops] = %v", cfg.Tools.Categories["finops"])
+	}
+}
+
+// TestEnvBindingNamesAreExactlyTheSpecSet pins the negative half of the spec's
+// prefix rule: the Python server had no OPENSEARCH_-prefixed transport, host,
+// port or log names, so inventing them would look like a compatibility contract
+// that does not exist.
+func TestEnvBindingNamesAreExactlyTheSpecSet(t *testing.T) {
+	var got []string
+	for _, b := range envBindings() {
+		got = append(got, b.key)
+		if b.alias != "" {
+			got = append(got, b.alias)
+		}
+	}
+	slices.Sort(got)
+
+	allowed := []string{
+		"MCP_HOST", "MCP_LOG_FORMAT", "MCP_LOG_LEVEL", "MCP_METRICS_LISTEN_ADDR",
+		"MCP_PORT", "MCP_TRANSPORT",
+		"OPENSEARCH_ALLOW_WRITE", "OPENSEARCH_CA_CERT_PATH", "OPENSEARCH_CLIENT_CERT_PATH",
+		"OPENSEARCH_CLIENT_KEY_PATH", "OPENSEARCH_DISABLED_CATEGORIES",
+		"OPENSEARCH_DISABLED_TOOLS", "OPENSEARCH_DISABLED_TOOLS_REGEX",
+		"OPENSEARCH_DISCOVER_NODES", "OPENSEARCH_ENABLED_CATEGORIES",
+		"OPENSEARCH_ENABLED_TOOLS", "OPENSEARCH_ENABLED_TOOLS_REGEX",
+		"OPENSEARCH_MAX_RESPONSE_SIZE", "OPENSEARCH_NO_AUTH", "OPENSEARCH_PASSWORD",
+		"OPENSEARCH_QUERY_TIMEOUT", "OPENSEARCH_SETTINGS_ALLOW_WRITE",
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", "OPENSEARCH_SSL_VERIFY",
+		"OPENSEARCH_TIMEOUT", "OPENSEARCH_TOOL_CATEGORIES", "OPENSEARCH_URL",
+		"OPENSEARCH_USERNAME", "OPENSEARCH_VERSION_PROBE_TIMEOUT",
+		"OPENSEARCH_AWS_ACCESS_KEY_ID", "OPENSEARCH_AWS_REGION",
+		"OPENSEARCH_AWS_SECRET_ACCESS_KEY", "OPENSEARCH_AWS_SESSION_TOKEN",
+		"OPENSEARCH_ALLOW_AMBIENT_AWS_FALLBACK", "OPENSEARCH_DYNAMIC_CONNECTION",
+		"OPENSEARCH_HEADER_AUTH", "OPENSEARCH_MODE", "OPENSEARCH_PROFILE",
+		"OPENSEARCH_SERVERLESS", "OPENSEARCH_SSRF_GUARD",
+	}
+	slices.Sort(allowed)
+
+	if !equalSlices(got, allowed) {
+		t.Errorf("binding names = %v;\nwant %v", got, allowed)
+	}
+
+	for _, forbidden := range []string{
+		"OPENSEARCH_HOST", "OPENSEARCH_PORT", "OPENSEARCH_TRANSPORT",
+		"OPENSEARCH_LOG_LEVEL", "OPENSEARCH_LOG_FORMAT",
+	} {
+		if slices.Contains(got, forbidden) {
+			t.Errorf("%s must not exist: Python exposed it as a flag only", forbidden)
+		}
+	}
+}
+
+// TestEnvBindingsInvariant keeps the table from panicking at startup: an entry
+// with neither remove nor apply would nil-deref in applyAll, and an entry with
+// both would silently decide the outcome by field order.
+func TestEnvBindingsInvariant(t *testing.T) {
+	for _, b := range envBindings() {
+		if b.key == "" {
+			t.Error("a binding has no key")
+		}
+		switch {
+		case b.remove && b.apply != nil:
+			t.Errorf("%s sets both remove and apply", b.key)
+		case !b.remove && b.apply == nil:
+			t.Errorf("%s sets neither remove nor apply", b.key)
+		}
+	}
+}
+
+// TestApplyEnvStopsAtFirstError pins the documented fail-fast rule: a later,
+// valid key must not be applied once an earlier one was rejected, because the
+// resulting config would be half new and half old. MCP_LOG_LEVEL sits after
+// MCP_PORT in the binding table, which is what makes the assertion meaningful.
+func TestApplyEnvStopsAtFirstError(t *testing.T) {
+	cfg := Defaults()
+	_, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+		"MCP_PORT":      "not-a-number",
+		"MCP_LOG_LEVEL": "warn",
+	}))
+	if err == nil {
+		t.Fatal("expected an error for the invalid port")
+	}
+	if cfg.Server.LogLevel != "info" {
+		t.Errorf("log_level = %q; a key after the rejected one was applied; the pass must stop",
+			cfg.Server.LogLevel)
 	}
 }
 
@@ -170,6 +379,27 @@ func TestApplyEnvStrictErrorNamesVariable(t *testing.T) {
 	}
 	if cfg.Server.Port != Defaults().Server.Port {
 		t.Errorf("port = %d; a rejected value must leave the default in place", cfg.Server.Port)
+	}
+}
+
+// TestApplyEnvDurationErrorIsReadable pins the message a user sees for the most
+// likely migration mistake: a bare number from a Python manifest. Python read
+// OPENSEARCH_TIMEOUT as seconds, so "30" is exactly what such a manifest holds.
+func TestApplyEnvDurationErrorIsReadable(t *testing.T) {
+	cfg := Defaults()
+	_, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{"OPENSEARCH_TIMEOUT": "30"}))
+	if err == nil {
+		t.Fatal("expected an error for a bare number")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "OPENSEARCH_TIMEOUT") {
+		t.Errorf("error %q does not name the variable", msg)
+	}
+	if !strings.Contains(msg, "30s") {
+		t.Errorf("error %q does not show the expected form, e.g. 30s", msg)
+	}
+	if strings.Count(msg, "invalid") > 1 {
+		t.Errorf("error %q repeats the word invalid; the wrapper should not re-prefix", msg)
 	}
 }
 
