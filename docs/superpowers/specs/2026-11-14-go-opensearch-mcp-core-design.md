@@ -61,7 +61,8 @@ header-auth, AWS, SSE. Ported after the core, if there is demand.
   schemas at startup or hide fields. Schemas are written as JSON literals and verified by tests.
 - **Go 1.27.** Module `github.com/kacuragi87/go-opensearch-mcp`.
 - **Libraries:** `mark3labs/mcp-go v1.5` for MCP, `opensearch-project/opensearch-go/v4` for the
-  client, `VictoriaMetrics/metrics` for Prometheus.
+  client, `VictoriaMetrics/metrics` for Prometheus, `pelletier/go-toml/v2` for TOML,
+  `spf13/cobra` + `charm.land/fang/v2` for the command line (see §6, "Command-line surface").
 - **One cluster per process.** The URL list is the set of nodes of a single cluster, not
   different clusters.
 
@@ -70,7 +71,8 @@ header-auth, AWS, SSE. Ported after the core, if there is demand.
 ### Package layout
 
 ```
-cmd/mcp-opensearch/main.go     flags, wiring, transport selection, graceful shutdown
+cmd/mcp-opensearch/main.go     os.Exit(cli.Run(...)) and nothing else
+internal/cli/                  cobra tree, flags, fang wiring, exit codes
 internal/config/               Config, TOML + env, validation, tool policies
 internal/logging/              slog, request middleware, events
 internal/metrics/              metric registration and collection, HTTP listener
@@ -89,6 +91,10 @@ internal/tools/observability/  ppl
 Dependencies point downward only: domains → `toolkit` → `config`, `opensearch`.
 No cycles. Each domain exposes a single entry point,
 `Register(s *server.MCPServer, deps *toolkit.Deps)`.
+
+`internal/cli` sits at the very top, above `mcpserver`: it is the only package that knows cobra,
+fang and pflag, exactly as `mcpserver/hooks.go` is the only one that knows mcp-go's hook types.
+No package below it imports it.
 
 Domains live in separate packages rather than one `tools/`: it isolates the logic and lets a
 domain be tested on its own. Splitting further, one file per tool, is not worth it — half the
@@ -288,7 +294,7 @@ committed. The test does not require Python in CI.
 
 Sources: a TOML file (`--config`), environment variables, CLI flags. **Env beats the file**
 (standard practice, convenient in containers, secrets need not live in the file). CLI flags beat
-env.
+env. The flag surface itself is described in "Command-line surface" below.
 
 The file expresses the entire configuration.
 
@@ -403,6 +409,104 @@ The `MCP_` names must be checked for collisions with the MCP ecosystem before re
 protocol has no reserved environment namespace, but a client that sets `MCP_HOST` for its own
 purposes would silently reconfigure this server. If that turns out to be a real risk, the escape
 hatch is the `--config` file, which is the reason the file expresses the entire configuration.
+
+### Command-line surface
+
+The binary is a small cobra tree executed through `charm.land/fang/v2`. fang is a cobra decorator:
+it installs the styled help renderer, the styled error renderer and `--version` on an existing
+`*cobra.Command`, and can add a `completion` command and a `man` command, both of which this server
+switches off (see below). There is no fang API that accepts a `flag.FlagSet`, so the standard
+library `flag` package is not used anywhere in the binary; the flag surface is `pflag`.
+
+All of it lives in `internal/cli`:
+
+```
+internal/cli/root.go      NewRootCommand(deps) *cobra.Command — the tree and its flags
+internal/cli/flags.go     Flags(*pflag.FlagSet) *FlagValues, Apply(*config.Config)
+internal/cli/execute.go   Run(ctx, args) int — fang wiring, error handler, exit codes
+```
+
+`cmd/mcp-opensearch/main.go` keeps one job: `os.Exit(cli.Run(context.Background(), os.Args[1:]))`.
+`Run` is a two-liner over `Execute`, and the error-to-exit-code mapping lives in the unexported
+`exitCodeOf`, so tests and `main` cannot disagree about what a failure means.
+
+Flag binding lives in `cli`, not in `config`. `config` stays the pure layer — struct, TOML, env,
+validation — and knows nothing about cobra or pflag. The precedence rule (`flags > env > file`) is
+still a property of the call order in `RunE`, and `Apply` uses `pflag`'s `Changed(name)` rather
+than `flag.FlagSet.Visit`: `Changed` answers "did the user set this flag?" directly.
+
+**The root command runs the server; there is no `serve` subcommand.** Python has none either
+(`opensearch-mcp-server-py --transport stream` starts the server), and adding one would break every
+existing client configuration for no gain. The root command carries `RunE`, the server flags, and
+`Args: cobra.NoArgs`.
+
+The flag surface:
+
+| Flag | Value | Maps to |
+|---|---|---|
+| `--config` | path | selects the TOML file; not a `Config` field |
+| `--transport` | `stdio` \| `http` | `server.transport` |
+| `--host` | string | `server.host` |
+| `--port` | int | `server.port` |
+| `--log-level` | `debug` \| `info` \| `warn` \| `error` | `server.log_level` |
+| `--log-format` | `text` \| `json` | `server.log_format` |
+| `--debug` | bool | alias for `--log-level debug` |
+| `--mode`, `--profile` | string | accepted and deprecated; no effect |
+| `--version`, `--help` | — | provided by cobra and fang |
+
+`metrics.listen_addr` deliberately has no flag: it is a deployment setting, and §6's table already
+gives it an env name. Adding a flag would create a third place to document the same value for no
+benefit.
+
+**Exit codes:**
+
+| Code | Meaning |
+|---|---|
+| 0 | success, `--help`, `--version` |
+| 1 | runtime failure (transport failed, listener bind failed, startup failed) |
+| 2 | usage or configuration error (bad flag, unreadable TOML, invalid config) |
+
+Errors are classified with handles cobra provides, not by matching strings: `SetFlagErrorFunc`
+wraps every flag-parsing error, and config load and validation failures are wrapped at the call
+site in `RunE`. Both produce an `ExitError{Code: 2}` type that `Run` reads.
+
+**Errors print as one bare line when stderr is not a terminal.**
+`fang.DefaultErrorHandler` decides whether to style by testing its writer for a terminal, and that
+test never fires: fang wraps stderr in a `*colorprofile.Writer`, which has no `Fd()` method. Left
+alone, a CI log would receive the styled multi-line error block with margins and blank lines. The
+custom handler therefore inspects `root.ErrOrStderr()` — the real stderr — and prints one plain
+line when it is not a terminal, delegating to `fang.DefaultErrorHandler` otherwise. ANSI stripping
+in non-TTY output needs no help from us: `colorprofile.Writer` already downsamples to a no-color
+profile, so the styled help also degrades to plain text when piped.
+
+**Signals.** `fang.WithNotifySignal(os.Interrupt, syscall.SIGTERM)` installs the
+`signal.NotifyContext` and passes that context to the command; `RunE` hands `cmd.Context()` to
+`mcpserver.Run`. Nothing else in the binary installs signal handling.
+
+**Two fang features are switched off.** `fang.WithoutManpage()`: the generated `man` command writes
+to `os.Stdout` directly instead of `cmd.OutOrStdout()`, so it bypasses the output discipline every
+other command follows and cannot be captured in a test, and nobody reads a man page for an MCP
+server. `fang.WithoutCompletions()`: a server binary advertising shell completion is noise in
+`--help`, and nothing about the primary `stdio` mode benefits from it.
+
+**`--debug` is a `--log-level debug` alias, not a deprecated no-op.** Python has
+`--debug` as `action=store_true`. Reproducing it as an alias keeps a manifest that passes `--debug`
+working *and* doing what it says; a warning-only stub would leave the flag accepted but inert.
+`--mode` and `--profile`, by contrast, belong to features moved out of scope and have no
+equivalent, so they are registered with `pflag`'s `MarkDeprecated`: accepted, one warning on stderr,
+otherwise ignored, and hidden from `--help`. Anything genuinely unknown still fails with exit 2 —
+cobra errors where Python's `parse_known_args` silently discarded, which is the intended trade.
+
+**Test traps.** `fang` caches the help width in `sync.OnceValue`, so the first help render in the
+process fixes the width for good; help assertions must set `__FANG_TEST_WIDTH` in `TestMain` before
+any other test renders help. And the error-handler branch is invisible on a developer's terminal —
+it must be tested through a buffer, which is exactly where CI runs.
+
+**Output discipline.** In `stdio` mode stdout is the JSON-RPC channel: nothing but the protocol may
+be written there, which is why all logging goes to stderr (§4) and why the styled help and the
+styled errors cannot ever land on stdout in that mode. The command's own output streams travel into
+`mcpserver` through `Deps`, so a test can drive a whole session through buffers and assert that
+`stdout` contains nothing but JSON-RPC.
 
 ### What is not ported from the Python config
 
@@ -664,6 +768,10 @@ implementation: all three reach into the domains and the tests.
 | `max_size_limit` in config, default 100 | In Python it is a setting; without it control over search response size is lost. |
 | Built-in category names are reserved, a conflict is a startup error | A silent override in Python changed the tool set unnoticed. |
 | Both transports (stdio + HTTP), no SSE | SSE is superseded by Streamable HTTP. |
+| CLI is cobra + fang, flag binding in `internal/cli` | Styled help, errors, `--version` and one exit-code contract without hand-written code; `config` stays free of CLI-framework knowledge. |
+| No `serve` subcommand | Python starts the server from the root command; adding one breaks existing client configurations. |
+| `--debug` is an alias for `--log-level debug` | Python's flag means "turn on debug logging"; an inert deprecated stub would accept it without doing what it says. |
+| `man` and `completion` are off | The generated `man` bypasses `cmd.OutOrStdout()`, and shell completion is noise for a server binary. |
 
 ### Differences from the Python version: summary
 
@@ -687,10 +795,16 @@ two servers does not require reading the whole document.
 | `max_size_limit` in the `size` description | Substituted into the text | Not substituted | A static schema cannot depend on configuration. |
 | `query_timeout` | `SearchIndexTool` only | `SearchIndexTool` only | Same. |
 | `monitoring` category | No category, `_meta.category` empty | Category present | The 10 monitoring tools need group enablement. |
+| Flag parsing | `argparse`, unknown flags silently discarded | cobra + pflag, unknown flags exit 2 | A typo in a client manifest must not look like a working configuration. `--mode`, `--profile` are accepted-and-deprecated; `--debug` maps to `--log-level debug`. |
+| Help and errors | Plain, one line | Styled on a terminal, one plain line when piped | No ANSI escapes ever reach a log or a pipe. |
 
 ## 9. Testing
 
 - **Unit tests** — always, `go test ./...`, no network.
+- **CLI tests** — through `root.SetOut`/`SetErr` buffers and `cli.Run`: `--version` prints the
+  build version, `--help` lists every documented flag, an unknown flag produces exactly one plain
+  line with no ANSI escape and exit code 2, a config error exits 2, a transport failure exits 1,
+  and `--debug` behaves as `--log-level debug`.
 - **Domain tests** — through `httptest.Server` with the real `opensearch-go`: URL assembly,
   request bodies, response formatting and error mapping (403, 404, timeout, size overflow) are
   verified. Hermetic and fast.
@@ -718,7 +832,7 @@ two servers does not require reading the whole document.
 
 | Stage | Content | Definition of done |
 |---|---|---|
-| 0. Skeleton | `go.mod`, `main.go`, config (TOML + env + flags), logger, server assembly, `/health/*`, both transports, graceful shutdown | the server starts, `tools/list` works, the config validates, tests cover config parsing and env-over-file precedence |
+| 0. Skeleton | `go.mod`, `internal/cli` (cobra tree, flags, fang), config (TOML + env + flags), logger, server assembly, `/health/*`, both transports, graceful shutdown | the server starts, `tools/list` works, the config validates, tests cover config parsing and env-over-file precedence, `--help`/`--version` work, an unknown flag exits 2 and piped errors carry no ANSI escapes |
 | 1. OpenSearch client | client factory, no-auth/basic/mTLS, TLS verification, node list, timeout, response size limit, User-Agent, cached version, error mapping, `RoundTripper` wrapper | `httptest` tests for every branch |
 | 2. Metrics | metric registration, hooks, `/metrics` listener, `build_info`, backend metrics in the `RoundTripper` | metrics are visible in `/metrics` in both transports |
 | 3. Toolkit | shared parameters, static JSON schemas, result/error, JSON/CSV/table formatting | schema parity with Python, unit tests for the formatters |
