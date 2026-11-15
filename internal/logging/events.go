@@ -1,0 +1,67 @@
+package logging
+
+// This file holds the typed events: the three records startup and the tool hooks
+// emit. Each is a single LogAttrs call so the attribute set is fixed at compile
+// time — a log.Info("...", "tool", name) call site can silently disagree with
+// the next one, and the spec makes event_type, tool and duration_ms mandatory
+// (§11 leaves the remaining fields to the implementer).
+
+import (
+	"context"
+	"log/slog"
+	"time"
+)
+
+// The event_type values. They are constants rather than literals at each call
+// site because the log query is written against them; a typo in one call site
+// would produce a record no dashboard matches, which looks exactly like the
+// event never firing.
+const (
+	eventToolCall     = "tool_call"
+	eventConfigLoaded = "config_loaded"
+	eventStartupError = "startup_error"
+)
+
+// ToolCalled records one finished tool call: which tool, how long it took, and
+// the error when the call failed. A nil err omits the field entirely rather than
+// writing `error=""`, so a query for failures is `error:*` and a successful
+// record cannot be mistaken for one that carried an empty message.
+//
+// duration_ms is fractional: 1.5 means a 1500µs call. Rounding to whole
+// milliseconds would report every fast tool as 0 and erase the difference
+// between a cheap lookup and one that is merely not slow yet.
+func ToolCalled(log *slog.Logger, tool string, duration time.Duration, err error) {
+	attrs := []slog.Attr{
+		slog.String("event_type", eventToolCall),
+		slog.String("tool", tool),
+		slog.Float64("duration_ms", float64(duration)/float64(time.Millisecond)),
+	}
+	if err != nil {
+		attrs = append(attrs, slog.String("error", err.Error()))
+	}
+	log.LogAttrs(context.Background(), slog.LevelInfo, "tool call", attrs...)
+}
+
+// ConfigLoaded records the configuration the process settled on after precedence
+// was applied. The counts are the registry sizes rather than the filter lists:
+// "two tools are enabled" is the fact that decides whether the server is useful,
+// while the lists themselves are already in the config the operator wrote.
+func ConfigLoaded(log *slog.Logger, transport string, tools, categories int) {
+	log.LogAttrs(context.Background(), slog.LevelInfo, "configuration loaded", []slog.Attr{
+		slog.String("event_type", eventConfigLoaded),
+		slog.String("transport", transport),
+		slog.Int("tools", tools),
+		slog.Int("categories", categories),
+	}...)
+}
+
+// StartupFailed records a failure that stops the process before it can serve.
+// It is logged at error level even when the caller also returns the error for
+// fang to print: the styled line goes to the terminal, while this record is what
+// ends up in a collected log with the event_type the alerts key on.
+func StartupFailed(log *slog.Logger, err error) {
+	log.LogAttrs(context.Background(), slog.LevelError, "startup failed", []slog.Attr{
+		slog.String("event_type", eventStartupError),
+		slog.String("error", err.Error()),
+	}...)
+}

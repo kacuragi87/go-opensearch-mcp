@@ -1,11 +1,11 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/spf13/cobra"
 )
 
@@ -60,21 +60,32 @@ func newRootCommand() *cobra.Command {
 	return root
 }
 
-// runServer resolves the configuration and validates it. The server itself
-// arrives in Task 6, which is why nothing is started here; strictly for that
-// reason, nothing is printed either (see loadConfig).
+// runServer resolves the configuration, logs the env warnings and validates the
+// result. The server itself arrives in Task 6, which is why nothing is started
+// here; for the same reason there is no success banner, only the warnings (see
+// loadConfig).
 func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 	cfg, warnings, err := loadConfig(flags, os.LookupEnv)
 	if err != nil {
 		return err
 	}
 
-	// No logger yet: Task 5 replaces these warnings with log.Warn once
-	// logging.New exists. They must be written before validation runs: a
-	// migrated manifest whose URL is also missing has to see both the
-	// "not ported" warning and the validation error, not just the latter.
+	// The logger is built from the resolved level, so --log-level error
+	// silences these warnings along with everything else: the flag winning over
+	// the file has to mean the whole logging policy, not just the level of the
+	// records someone remembered to route through slog.
+	//
+	// The writer is the command's stderr, not os.Stderr. Two reasons: fang wraps
+	// cmd.ErrOrStderr() for the styled error handler, so one ownership rule
+	// covers logging and errors, and a test that installs a buffer with SetErr
+	// has to see the warnings (TestRunServerWarningsPrecedeValidation).
+	//
+	// Emitting before validation is load-bearing: a migrated manifest whose URL
+	// is also missing has to show both the "not ported" warning and the
+	// validation error, not just the latter.
+	log := logging.New(cmd.ErrOrStderr(), cfg.Server.LogLevel, cfg.Server.LogFormat)
 	for _, w := range warnings {
-		fmt.Fprintln(cmd.ErrOrStderr(), w)
+		log.Warn(w)
 	}
 
 	if err := cfg.Validate(); err != nil {
