@@ -14,9 +14,15 @@ import (
 // TestDurationFromTOML, so it cannot drift unnoticed.
 type Duration time.Duration
 
-// UnmarshalText is how TOML and env hand a "30s" string to the field: the
-// encoding.TextUnmarshaler hook keeps duration parsing in one place instead of
-// repeating time.ParseDuration in the file loader and in the env reader.
+// UnmarshalText is how TOML hands a "30s" string to the field: the
+// encoding.TextUnmarshaler hook keeps the file loader from repeating
+// time.ParseDuration.
+//
+// The env reader does not use this method. It calls time.ParseDuration directly
+// so its error can say "want a duration such as 30s, got \"30\"" instead of
+// stacking a second prefix on the text returned here. The two agree on what a
+// valid duration is because both call the same parser; only the message differs,
+// and it is aimed at a different audience (a file line vs an env value).
 func (d *Duration) UnmarshalText(b []byte) error {
 	v, err := time.ParseDuration(string(b))
 	if err != nil {

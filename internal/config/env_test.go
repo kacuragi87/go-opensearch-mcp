@@ -106,6 +106,34 @@ func TestApplyEnvAllowWriteAliasPrecedence(t *testing.T) {
 	}
 }
 
+// TestApplyEnvAllowWriteAliasAlone proves the alias is a working name and not
+// just a string in the table: the precedence test above sets both, so deleting
+// alias support entirely would leave it green. The spec mandates the short form
+// so a Python-era manifest keeps working.
+func TestApplyEnvAllowWriteAliasAlone(t *testing.T) {
+	cfg := Defaults()
+	if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+		"OPENSEARCH_ALLOW_WRITE": "true",
+	})); err != nil {
+		t.Fatalf("ApplyEnvStrict: %v", err)
+	}
+	if !cfg.Tools.AllowWrite {
+		t.Error("OPENSEARCH_ALLOW_WRITE=true did not enable writes")
+	}
+
+	// And the negative direction, so an alias hard-wired to true cannot pass.
+	cfg = Defaults()
+	cfg.Tools.AllowWrite = true
+	if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+		"OPENSEARCH_ALLOW_WRITE": "false",
+	})); err != nil {
+		t.Fatalf("ApplyEnvStrict: %v", err)
+	}
+	if cfg.Tools.AllowWrite {
+		t.Error("OPENSEARCH_ALLOW_WRITE=false did not disable writes")
+	}
+}
+
 func TestApplyEnvCategoriesJSON(t *testing.T) {
 	cfg := Defaults()
 	ApplyEnv(&cfg, lookupFrom(map[string]string{
@@ -137,24 +165,71 @@ func TestApplyEnvRemovedKeysWarnOnce(t *testing.T) {
 	if len(warnings) != 4 {
 		t.Fatalf("got %d warnings; want 4: %v", len(warnings), warnings)
 	}
+	// The count alone would still pass if the new key produced a generic message,
+	// so pin that the warning names the setting the user has to delete.
+	var named bool
+	for _, w := range warnings {
+		if strings.Contains(w, "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES") {
+			named = true
+			break
+		}
+	}
+	if !named {
+		t.Errorf("no warning names OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES: %v", warnings)
+	}
 }
 
-// TestApplyEnvToolCategoriesSetButEmptyMeansNone pins the difference between "no
-// categories" and "malformed JSON". An empty value is what `-e VAR` in Compose or
-// an empty valueFrom in Kubernetes produces, and turning that into exit 2 would
-// make the server refuse to start over a key the user did not really set.
-func TestApplyEnvToolCategoriesSetButEmptyMeansNone(t *testing.T) {
+// TestApplyEnvToolCategoriesSetButEmptyIsANoOp pins the difference between "the
+// user did not really set this" and "the user set it to nothing". `-e VAR` in
+// Compose and an empty valueFrom in Kubernetes both produce an empty value, and
+// Python guarded the same read with `if tool_categories:`. Treating it as
+// "replace the file's map with nothing" would delete categories defined in the
+// file and leave an enabled_categories entry pointing at a category that no
+// longer exists — a silent tool-set change.
+//
+// The seed matters: from Defaults() the map is nil, so an assertion on the zero
+// value cannot tell "left alone" from "wiped".
+func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 	for _, raw := range []string{"", " ", "\n"} {
 		cfg := Defaults()
+		cfg.Tools.Categories = map[string]Category{
+			"finops": {Tools: []string{"GetAllocationTool"}},
+		}
+		enabled := []string{"finops"}
+		cfg.Tools.EnabledCategories = &enabled
+
 		if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
 			"OPENSEARCH_TOOL_CATEGORIES": raw,
 		})); err != nil {
 			t.Fatalf("OPENSEARCH_TOOL_CATEGORIES=%q returned %v; want no error", raw, err)
 		}
-		if len(cfg.Tools.Categories) != 0 {
-			t.Errorf("OPENSEARCH_TOOL_CATEGORIES=%q gave %v; want no categories",
-				raw, cfg.Tools.Categories)
+		if got := cfg.Tools.Categories["finops"].Tools; !equalSlices(got, []string{"GetAllocationTool"}) {
+			t.Errorf("OPENSEARCH_TOOL_CATEGORIES=%q wiped the file's categories: %v", raw, cfg.Tools.Categories)
 		}
+		if cfg.Tools.EnabledCategories == nil || !equalSlices(*cfg.Tools.EnabledCategories, enabled) {
+			t.Errorf("OPENSEARCH_TOOL_CATEGORIES=%q changed enabled_categories to %v",
+				raw, cfg.Tools.EnabledCategories)
+		}
+	}
+}
+
+// TestApplyEnvToolCategoriesEmptyJSONObjectMeansNone is the other side of the
+// same coin: `{}` is a real value the user spelled out, so it does mean "no
+// categories" and must replace the file's map. Without this, a lazy fix for the
+// no-op above (skipping every empty-ish input) would pass.
+func TestApplyEnvToolCategoriesEmptyJSONObjectMeansNone(t *testing.T) {
+	cfg := Defaults()
+	cfg.Tools.Categories = map[string]Category{
+		"finops": {Tools: []string{"GetAllocationTool"}},
+	}
+
+	if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
+		"OPENSEARCH_TOOL_CATEGORIES": "{}",
+	})); err != nil {
+		t.Fatalf("ApplyEnvStrict: %v", err)
+	}
+	if len(cfg.Tools.Categories) != 0 {
+		t.Errorf("categories = %v; want {} to replace the file's map", cfg.Tools.Categories)
 	}
 }
 

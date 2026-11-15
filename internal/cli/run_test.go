@@ -202,14 +202,36 @@ func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
 	}
 }
 
+// clearConfigEnv removes every ambient OPENSEARCH_*/MCP_* variable for the
+// duration of one test, restoring the previous values on cleanup.
+//
+// The tests below drive runServer, which reads os.LookupEnv directly, so a
+// developer machine that exports OPENSEARCH_TIMEOUT=30 (rejected, see R12) or any
+// other unparsable value makes a correct tree fail. Clearing only the keys a test
+// thinks of is not enough: the point is that the test's outcome must not depend
+// on the machine. Never call this from a parallel test — t.Setenv's guard does
+// not cover the raw os calls.
+func clearConfigEnv(t *testing.T) {
+	t.Helper()
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(name, "OPENSEARCH_") && !strings.HasPrefix(name, "MCP_") {
+			continue
+		}
+		value := os.Getenv(name)
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatalf("unset %s: %v", name, err)
+		}
+		t.Cleanup(func() { _ = os.Setenv(name, value) })
+	}
+}
+
 // TestRunServerWritesNothingToStdout is the §6 output-discipline rule at the only
 // place Task 4 can observe it. In stdio mode stdout is the JSON-RPC channel, so a
 // startup banner is protocol corruption; the server itself arrives in Task 6, and
 // this test is what stops a debugging print from surviving into it.
 func TestRunServerWritesNothingToStdout(t *testing.T) {
-	// Only OPENSEARCH_URL is set, and only for this test. Ambient OPENSEARCH_*
-	// variables can add warnings to stderr, which is why nothing is asserted
-	// about stderr here.
+	clearConfigEnv(t)
 	t.Setenv("OPENSEARCH_URL", "https://localhost:9200")
 
 	root, out, _ := newTestRoot(t)
@@ -224,7 +246,7 @@ func TestRunServerWritesNothingToStdout(t *testing.T) {
 // TestRunServerValidationErrorExitsTwo covers the path Execute takes on a bad
 // config: exit 2, one line of error, and still nothing on stdout.
 func TestRunServerValidationErrorExitsTwo(t *testing.T) {
-	t.Setenv("OPENSEARCH_URL", "")
+	clearConfigEnv(t)
 
 	root, out, errOut := newTestRoot(t)
 	err := Execute(context.Background(), root, []string{})
@@ -267,7 +289,7 @@ func TestRunStrayArgumentExitsTwo(t *testing.T) {
 // warning as well as the validation error, because the warning explains a
 // setting the user is looking at right now.
 func TestRunServerWarningsPrecedeValidation(t *testing.T) {
-	t.Setenv("OPENSEARCH_URL", "")
+	clearConfigEnv(t)
 	t.Setenv("OPENSEARCH_MODE", "multi")
 
 	root, _, errOut := newTestRoot(t)

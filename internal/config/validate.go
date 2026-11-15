@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -69,7 +70,11 @@ func (c Config) validateOpenSearch() error {
 		return fmt.Errorf("opensearch.version_probe_timeout must be greater than zero, got %s", time.Duration(c.OpenSearch.VersionProbeTimeout))
 	}
 	// query_timeout 0 and max_response_size 0 both mean "no limit", so they are
-	// allowed to be zero but never negative.
+	// allowed to be zero but never negative. The two reach that meaning
+	// differently: max_response_size = 0 disables the response limit outright,
+	// while query_timeout = 0 means the parameter is not passed to
+	// SearchIndexTool at all (spec §5), so Task 9 must omit it rather than render
+	// "0s" into cancel_after_time_interval — the cluster reads 0s as "cancel now".
 	if c.OpenSearch.QueryTimeout < 0 {
 		return fmt.Errorf("opensearch.query_timeout must not be negative, got %s", time.Duration(c.OpenSearch.QueryTimeout))
 	}
@@ -134,6 +139,28 @@ func (c Config) validateTools() error {
 		for _, name := range field.names {
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("%s contains an empty tool name", field.key)
+			}
+		}
+	}
+
+	// An empty or invalid pattern is worse than an empty tool name: the empty
+	// pattern matches every tool, so one trailing comma in
+	// OPENSEARCH_DISABLED_TOOLS_REGEX would disable the whole registry, and in the
+	// enabled variant it would expose every write tool. Both fail here rather than
+	// silently changing the tool set at startup.
+	for _, field := range []struct {
+		key      string
+		patterns []string
+	}{
+		{"tools.enabled_tools_regex", c.Tools.EnabledToolsRegex},
+		{"tools.disabled_tools_regex", c.Tools.DisabledToolsRegex},
+	} {
+		for _, pattern := range field.patterns {
+			if strings.TrimSpace(pattern) == "" {
+				return fmt.Errorf("%s contains an empty pattern, which matches every tool name", field.key)
+			}
+			if _, err := regexp.Compile(pattern); err != nil {
+				return fmt.Errorf("%s contains an invalid pattern: %w", field.key, err)
 			}
 		}
 	}

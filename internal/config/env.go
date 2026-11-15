@@ -192,6 +192,17 @@ func envBindings() []envBinding {
 			return nil
 		}},
 		{key: "OPENSEARCH_TOOL_CATEGORIES", apply: func(c *Config, raw string) error {
+			// A whitespace-only value is a no-op, not "no categories". `-e VAR`
+			// in Compose and an empty valueFrom in Kubernetes both produce one,
+			// and Python guarded the same read with `if tool_categories:`, so
+			// treating it as "replace the file's map with nothing" would delete
+			// categories the user defined in the file and leave any
+			// enabled_categories entry pointing at a category that no longer
+			// exists. That is a silent tool-set change, which is the failure this
+			// package exists to prevent.
+			if strings.TrimSpace(raw) == "" {
+				return nil
+			}
 			cats, err := parseCategories(raw)
 			if err != nil {
 				return err
@@ -299,13 +310,10 @@ func splitList(raw string) []string {
 // categories, because a nested map has no comma-separated spelling that stays
 // readable. The whole map is replaced: env never merges with the file.
 //
-// A whitespace-only value means "no categories", not malformed JSON: `-e VAR` in
-// Compose and an empty valueFrom in Kubernetes both produce one, and refusing to
-// start over a key the user did not really set would be worse than ignoring it.
+// The caller decides what a whitespace-only value means (see the
+// OPENSEARCH_TOOL_CATEGORIES binding: it is a no-op), so an empty string here is
+// simply malformed JSON rather than a special case duplicated in two places.
 func parseCategories(raw string) (map[string]Category, error) {
-	if strings.TrimSpace(raw) == "" {
-		return map[string]Category{}, nil
-	}
 	var tools map[string][]string
 	if err := json.Unmarshal([]byte(raw), &tools); err != nil {
 		return nil, fmt.Errorf("want a JSON object of category name to tool list: %w", err)

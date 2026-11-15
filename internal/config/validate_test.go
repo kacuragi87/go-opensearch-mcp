@@ -73,6 +73,54 @@ func TestValidateRejectsNegativeSizesAndTimeouts(t *testing.T) {
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected error for zero timeout")
 	}
+
+	// The other three bounds have their own checks; without a case each, deleting
+	// one of those checks leaves the suite green.
+	cfg = validConfig()
+	cfg.OpenSearch.QueryTimeout = -1
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "query_timeout") {
+		t.Errorf("err = %v; want an error naming query_timeout", err)
+	}
+
+	cfg = validConfig()
+	cfg.OpenSearch.VersionProbeTimeout = 0
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "version_probe_timeout") {
+		t.Errorf("err = %v; want an error naming version_probe_timeout", err)
+	}
+
+	cfg = validConfig()
+	cfg.OpenSearch.VersionProbeTimeout = -1
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "version_probe_timeout") {
+		t.Errorf("err = %v; want an error naming version_probe_timeout", err)
+	}
+}
+
+// TestValidateAllowsNoAuthWithUsername pins an explicit non-rule. Per §5,
+// no_auth wins and username is ignored, so their coexistence must not be an
+// error — a future contributor adding that "obvious" check would break every
+// managed-cluster config that sets both.
+func TestValidateAllowsNoAuthWithUsername(t *testing.T) {
+	cfg := validConfig()
+	cfg.OpenSearch.NoAuth = true
+	cfg.OpenSearch.Username = "admin"
+	cfg.OpenSearch.Password = "secret"
+
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("no_auth with username failed validation: %v; want no_auth to win silently", err)
+	}
+}
+
+// TestValidateAllowsAnonymousAccess pins the other documented non-rule: an empty
+// password without no_auth means anonymous access, which managed clusters
+// sometimes permit, so it is not an error.
+func TestValidateAllowsAnonymousAccess(t *testing.T) {
+	cfg := validConfig()
+	cfg.OpenSearch.Username = "admin"
+	cfg.OpenSearch.Password = ""
+
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("empty password failed validation: %v; want anonymous access to be allowed", err)
+	}
 }
 
 // TestValidateRejectsEmptyHostWithHTTP pins a security-relevant default. Go's
@@ -99,7 +147,47 @@ func TestValidateRejectsEmptyHostWithHTTP(t *testing.T) {
 	}
 }
 
-// TestValidateRejectsPortForStdioWhenOutOfRange pins the asymmetry the brief
+// TestValidateRejectsBadRegexFilters pins the check that stops one trailing comma
+// from rewriting the tool set: the empty pattern matches every tool name, so in
+// the disabled list it would hide the whole registry and in the enabled list it
+// would expose every write tool.
+func TestValidateRejectsBadRegexFilters(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+		pattern string
+		want    string
+	}{
+		{"empty enabled pattern", true, "", "empty pattern"},
+		{"whitespace disabled pattern", false, "  ", "empty pattern"},
+		{"invalid enabled pattern", true, "([a-z", "invalid pattern"},
+		{"invalid disabled pattern", false, "*", "invalid pattern"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			if tc.enabled {
+				cfg.Tools.EnabledToolsRegex = []string{tc.pattern}
+			} else {
+				cfg.Tools.DisabledToolsRegex = []string{tc.pattern}
+			}
+			err := cfg.Validate()
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("err = %v; want it to mention %q", err, tc.want)
+			}
+		})
+	}
+
+	// A compilable, anchored pattern must still pass — the check is about
+	// unusable filters, not about restricting what a user may write.
+	cfg := validConfig()
+	cfg.Tools.EnabledToolsRegex = []string{"^Get.*Tool$"}
+	cfg.Tools.DisabledToolsRegex = []string{"^Delete"}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("valid patterns failed validation: %v", err)
+	}
+}
+
+// TestValidatePortRangeOnlyForHTTP pins the asymmetry the brief
 // states: the port matters only when something binds it. This is also the one
 // place where a port typo is not caught, so the rule is written down rather than
 // left implicit.
