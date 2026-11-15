@@ -30,8 +30,10 @@ func newRootCommand() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.SetVersionTemplate("mcp-opensearch " + buildinfo.Version +
-		" (" + buildinfo.GoVersion() + ")\n")
+	// {{.Version}} rather than the constant: fang.WithVersion sets that field, and
+	// a hard-coded string here would make the option dead weight and hide a
+	// dropped -ldflags value behind a template that still looked right.
+	root.SetVersionTemplate("mcp-opensearch {{.Version}} (" + buildinfo.GoVersion() + ")\n")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
 		return &ExitError{Code: 2, Err: err}
 	})

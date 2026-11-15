@@ -1,0 +1,2 @@
+[tools.overrides.SearchIndexTool]
+max_size_lmit = 50

@@ -1,0 +1,44 @@
+[server]
+transport  = "http"
+host       = "0.0.0.0"
+port       = 9901
+log_level  = "debug"
+log_format = "json"
+
+[metrics]
+listen_addr = "127.0.0.1:9090"
+
+[opensearch]
+url                   = ["https://node1:9200", "https://node2:9200"]
+discover_nodes        = true
+username              = "admin"
+password              = "secret"
+no_auth               = false
+ssl_verify            = false
+ca_cert_path          = "/certs/ca.crt"
+client_cert_path      = "/certs/tls.crt"
+client_key_path       = "/certs/tls.key"
+timeout               = "45s"
+query_timeout         = "12s"
+max_response_size     = 2048
+version_probe_timeout = "3s"
+
+[tools]
+enabled_categories   = ["core_tools", "monitoring"]
+disabled_categories  = []
+enabled_tools        = []
+disabled_tools       = ["GetSegmentsTool"]
+enabled_tools_regex  = []
+disabled_tools_regex = []
+allow_write          = true
+
+[tools.categories.finops]
+tools = ["GetIndexStatsTool", "GetAllocationTool"]
+
+[tools.overrides.SearchIndexTool]
+max_size_limit = 50
+
+[tools.overrides.ListIndexTool]
+display_name = "list_indices"
+description  = "Lists indices"
+args.index   = "Index name or pattern"

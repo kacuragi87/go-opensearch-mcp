@@ -3,8 +3,10 @@ package cli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,34 +17,48 @@ import (
 // fang caches the help width in sync.OnceValue on the first render, so the first
 // test to print help fixes the width for the whole binary. Pin it before any
 // test runs; otherwise assertions depend on test order.
+//
+// The colour-forcing variables are cleared for the same reason in the other
+// direction: colorprofile honours CLICOLOR_FORCE and TTY_FORCE even when the
+// writer is a buffer, so a CI environment that sets them would make the
+// "no ANSI escapes" assertions fail on a correct tree.
 func TestMain(m *testing.M) {
 	os.Setenv("__FANG_TEST_WIDTH", "100")
+	os.Unsetenv("CLICOLOR_FORCE")
+	os.Unsetenv("TTY_FORCE")
+	os.Unsetenv("FORCE_COLOR")
 	os.Exit(m.Run())
 }
 
-// newTestRoot builds the command tree and routes everything into one buffer.
-func newTestRoot(t *testing.T) (*cobra.Command, *strings.Builder) {
+// newTestRoot builds the command tree with stdout and stderr kept apart: whether
+// a line went to the protocol channel or the log channel is exactly what Task 6
+// has to get right, so the two buffers must not be merged here.
+func newTestRoot(t *testing.T) (*cobra.Command, *strings.Builder, *strings.Builder) {
 	t.Helper()
-	var out strings.Builder
+	var out, errOut strings.Builder
 	root := NewRootCommand(Deps{})
 	root.SetOut(&out)
-	root.SetErr(&out)
-	return root, &out
+	root.SetErr(&errOut)
+	return root, &out, &errOut
 }
 
 func TestVersionPrintsBuildVersion(t *testing.T) {
-	root, out := newTestRoot(t)
+	root, out, _ := newTestRoot(t)
 
 	if err := Execute(context.Background(), root, []string{"--version"}); err != nil {
 		t.Fatalf("Execute --version: %v", err)
 	}
-	if !strings.Contains(out.String(), buildinfoVersion()) {
-		t.Errorf("version output %q does not contain %q", out.String(), buildinfoVersion())
+	// The whole line is pinned, not just the version substring: fang installs a
+	// default version string when none is passed, so a "contains dev" assertion
+	// would still pass if WithVersion were dropped.
+	want := "mcp-opensearch " + buildinfoVersion() + " (" + runtime.Version() + ")"
+	if got := strings.TrimSpace(out.String()); got != want {
+		t.Errorf("--version = %q; want %q", got, want)
 	}
 }
 
 func TestHelpIsStyledAndNonEmpty(t *testing.T) {
-	root, out := newTestRoot(t)
+	root, out, _ := newTestRoot(t)
 
 	if err := Execute(context.Background(), root, []string{"--help"}); err != nil {
 		t.Fatalf("Execute --help: %v", err)
@@ -60,18 +76,40 @@ func TestHelpIsStyledAndNonEmpty(t *testing.T) {
 }
 
 func TestUnknownFlagIsOnePlainLine(t *testing.T) {
-	root, out := newTestRoot(t)
+	root, _, errOut := newTestRoot(t)
 
 	err := Execute(context.Background(), root, []string{"--nope"})
 	if err == nil {
 		t.Fatal("want an error for an unknown flag")
 	}
-	text := strings.TrimRight(out.String(), "\n")
+	text := strings.TrimRight(errOut.String(), "\n")
 	if strings.Contains(text, "\n") {
 		t.Errorf("error output is not one line: %q", text)
 	}
 	if strings.Contains(text, "\x1b") {
 		t.Errorf("error output contains ANSI escapes: %q", text)
+	}
+}
+
+// TestExitCodes pins the whole table from the spec in one place. main is three
+// lines long, so nothing else can observe a regression in the mapping.
+func TestExitCodes(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"success", nil, 0},
+		{"runtime failure", errors.New("boom"), 1},
+		{"usage or config", &ExitError{Code: 2, Err: errors.New("bad flag")}, 2},
+		{"wrapped usage", fmt.Errorf("outer: %w", &ExitError{Code: 2, Err: errors.New("x")}), 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := exitCodeOf(tc.err); got != tc.want {
+				t.Errorf("exitCodeOf(%v) = %d; want %d", tc.err, got, tc.want)
+			}
+		})
 	}
 }
 

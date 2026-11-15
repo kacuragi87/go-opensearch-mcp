@@ -17,7 +17,7 @@ lint:
 # The guards skip a package that does not exist yet, so this target works from Task 1 on.
 deps:
 	@if [ -d internal/metrics ]; then \
-	  out=$$(go list -deps ./internal/metrics | grep 'go-opensearch-mcp' || true); \
+	  out=$$(go list -deps ./internal/metrics | grep 'go-opensearch-mcp' | grep -v '/internal/metrics$$' || true); \
 	  if [ -n "$$out" ]; then echo "internal/metrics must not import project packages:"; echo "$$out"; exit 1; fi; \
 	fi
 	@if [ -d internal/opensearch ]; then \

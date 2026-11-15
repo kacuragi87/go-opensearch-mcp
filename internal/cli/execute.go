@@ -22,14 +22,23 @@ type ExitError struct {
 	Err  error
 }
 
-func (e *ExitError) Error() string { return e.Err.Error() }
+// Error and Unwrap exist so the code survives any amount of wrapping: main
+// classifies with errors.As, and the message a user sees is the underlying one.
+func (e *ExitError) Error() string {
+	if e.Err == nil {
+		return fmt.Sprintf("exit status %d", e.Code)
+	}
+	return e.Err.Error()
+}
+
 func (e *ExitError) Unwrap() error { return e.Err }
 
 // Execute runs the command tree through fang, which installs the styled help,
 // the styled errors and --version.
 //
-// The error handler is a closure over root because it runs after flag parsing
-// and therefore sees the parsed state. fang wraps stderr in a
+// The error handler is a closure over root because it must inspect the writers
+// at error time, not at construction time: tests (and Task 6) replace the
+// command's output before executing it. fang wraps stderr in a
 // *colorprofile.Writer, and that type has no Fd method, so fang's own
 // "not a terminal" branch never fires: the check is made here against the
 // command's real stderr instead of against the wrapper.
