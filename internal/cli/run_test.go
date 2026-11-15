@@ -159,7 +159,15 @@ type configSnapshot struct {
 
 // TestLoadConfigDefaultsWithoutFileOrEnv pins the base layer: with no file and no
 // env, the answer is Defaults() and the flag layer adds only what was set.
+//
+// clearConfigEnv is still needed even though loadConfig gets lookupFrom(nil): the
+// removed-key prefix family is discovered by iterating os.Environ(), because an
+// open-ended family cannot be enumerated through a lookup function. A machine
+// that exports OPENSEARCH_MEMORY_* therefore adds a warning this test would
+// otherwise see.
 func TestLoadConfigDefaultsWithoutFileOrEnv(t *testing.T) {
+	clearConfigEnv(t)
+
 	cfg, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(nil))
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
@@ -191,6 +199,8 @@ func TestLoadConfigMissingFileExitsTwo(t *testing.T) {
 // on: the removed-key warnings must survive loadConfig so runServer can print
 // them before validation runs.
 func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
+	clearConfigEnv(t)
+
 	_, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(map[string]string{
 		"OPENSEARCH_MODE": "multi",
 	}))
