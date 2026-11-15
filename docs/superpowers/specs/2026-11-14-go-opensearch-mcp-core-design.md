@@ -868,6 +868,10 @@ hooks; there is nothing to instrument before that.
 
 - File layout inside a domain package and helper names.
 - The log record format (field set, beyond the mandatory `event_type`, `tool`, `duration_ms`).
+  The `event_type` vocabulary chosen in the core stages is `tool_call`, `config_loaded` and
+  `startup_error`. They are constants, not literals per call site: dashboards and alerts query
+  these strings, and a typo produces a record that no query matches — indistinguishable from the
+  event never firing.
 - The specific histogram buckets.
 - Dockerfile and goreleaser details.
 - The specific TOML reader (the standard library cannot read TOML;
