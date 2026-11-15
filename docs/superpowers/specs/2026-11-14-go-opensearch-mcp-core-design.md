@@ -208,7 +208,8 @@ mutate", a category is meaningless as a unit of write policy. `allow_write` is g
   `cancel_after_time_interval` and does not time anything out on the client.
   `msearch`, `count`, `_ppl` and the generic API do not receive it: Python does not pass it to
   them either, and a "global request timeout" is already `opensearch.timeout`, which applies to
-  all calls.
+  all calls. A value of `0` means the parameter is **omitted**, not sent as `0s`: the cluster
+  interprets `0s` as "cancel immediately", so a zero must never be rendered into the request.
 - **Cluster version gating.** In Python every tool call first does `GET /` to check
   `min_version`. Of the 20 tools only `GetQueryInsightsTool` has a constraint (2.12.0). In Go
   the version is determined lazily, once per process, and cached; if the probe fails the tool
@@ -383,7 +384,7 @@ names. They are new, and they take the `MCP_` prefix.
 | `opensearch.client_cert_path` / `client_key_path` | `OPENSEARCH_CLIENT_CERT_PATH` / `OPENSEARCH_CLIENT_KEY_PATH` | Python |
 | `opensearch.timeout` / `query_timeout` | `OPENSEARCH_TIMEOUT` / `OPENSEARCH_QUERY_TIMEOUT` | Python |
 | `opensearch.max_response_size` | `OPENSEARCH_MAX_RESPONSE_SIZE` | Python |
-| `tools.allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE`, alias `OPENSEARCH_ALLOW_WRITE` | Python |
+| `tools.allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE`, alias `OPENSEARCH_ALLOW_WRITE` | Python (long form); the short alias is a convenience, Python never read it |
 | `tools.enabled_tools` / `disabled_tools` | `OPENSEARCH_ENABLED_TOOLS` / `OPENSEARCH_DISABLED_TOOLS` | Python |
 | `tools.enabled_tools_regex` / `disabled_tools_regex` | `OPENSEARCH_ENABLED_TOOLS_REGEX` / `OPENSEARCH_DISABLED_TOOLS_REGEX` | Python |
 | `tools.enabled_categories` / `disabled_categories` | `OPENSEARCH_ENABLED_CATEGORIES` / `OPENSEARCH_DISABLED_CATEGORIES` | Python |
@@ -437,8 +438,10 @@ than `flag.FlagSet.Visit`: `Changed` answers "did the user set this flag?" direc
 
 **The root command runs the server; there is no `serve` subcommand.** Python has none either
 (`opensearch-mcp-server-py --transport stream` starts the server), and adding one would break every
-existing client configuration for no gain. The root command carries `RunE`, the server flags, and
-`Args: cobra.NoArgs`.
+existing client configuration for no gain. The root command carries `RunE` and the server flags, and
+its `Args` is a closure around `cobra.NoArgs` that wraps the error in the exit-2 type: cobra returns
+an `Args` error without passing it through `SetFlagErrorFunc`, so bare `cobra.NoArgs` would make
+`mcp-opensearch extra` exit 1 while every other usage error exits 2.
 
 The flag surface:
 
@@ -506,16 +509,23 @@ it must be tested through a buffer, which is exactly where CI runs.
 be written there, which is why all logging goes to stderr (§4) and why the styled help and the
 styled errors cannot ever land on stdout in that mode. The command's own output streams travel into
 `mcpserver` through `Deps`, so a test can drive a whole session through buffers and assert that
-`stdout` contains nothing but JSON-RPC.
+`stdout` contains nothing but JSON-RPC. The logger is built with the command's stderr writer
+(`cmd.ErrOrStderr()`), not `os.Stderr`: one ownership rule covers logging and the styled errors, and
+a test that installs a buffer with `root.SetErr` sees both.
 
 ### What is not ported from the Python config
 
 Keys that belong to features moved out of scope are absent: `mode` (`single`/`multi`),
 `profile`, `serverless`, `aws_*`, `dynamic_connection`, `header_auth`, `ssrf_guard`,
-`allow_ambient_aws_fallback`, `memory_*`. If they appear in env, the server ignores them and
-logs a warning once per key: configs copied from the old server keep starting, but do not
-pretend these settings work. An unknown key **in TOML** is a startup error: the file is written
-by hand, and a typo in it must be caught immediately.
+`allow_ambient_aws_fallback`, `allow_write_categories`, `memory_*`. If they appear in env, the
+server ignores them and logs a warning once per key: configs copied from the old server keep
+starting, but do not pretend these settings work. An unknown key **in TOML** is a startup error:
+the file is written by hand, and a typo in it must be caught immediately.
+
+The warning is keyed on the spec's `OPENSEARCH_`-prefixed spelling of each feature, not on the
+names Python happened to use. Python read some of them under ambient names (`AWS_REGION`,
+`AWS_PROFILE`, `AWS_OPENSEARCH_SERVERLESS`, `MEMORY_*`); warning on those would fire in any pod
+that sets them for other reasons, which is noise rather than help.
 
 `no_auth = true` disables sending `Authorization`; `username`/`password` are ignored in that
 case. If `no_auth = false` and the password is empty, basic auth is not sent (anonymous access),
@@ -551,6 +561,10 @@ Built-in categories and their contents:
   alphabetically. This is needed so that `_meta.category` and `tools_listed{category}` are
   deterministic. In Python the category was stamped from a single map; with user categories an
   explicit order is required.
+- Every entry in `enabled_tools_regex` / `disabled_tools_regex` must compile, and none may be
+  empty after trimming: the empty pattern matches every tool name, so a single trailing comma in
+  `OPENSEARCH_DISABLED_TOOLS_REGEX` would disable the whole registry, and in the enabled variant
+  it would expose every write tool. Both are startup errors, like a reserved category name.
 
 ### Node list
 
@@ -577,6 +591,12 @@ arrive in the request itself), and there is no session-count metric at all (see 
 
 The `/mcp` path is chosen for parity with Python: clients configured for the existing server
 keep working. `mcp-go` also serves `/mcp` by default.
+
+In HTTP mode `server.host` must be non-empty; an empty or whitespace-only value is a configuration
+error, not a request to bind the default interface. Go's `http.Server` turns an empty host into
+`:port`, which listens on every interface, so `--host "$BIND_ADDR"` with an unset variable would
+publish the server instead of keeping it on loopback. The same check does not apply to `stdio`,
+which binds nothing.
 
 **Health.** `/health/liveness` returns 200 while the process is alive. `/health/readiness`
 returns 200 when the configuration is valid and the transport is up; **it does not call the
@@ -796,6 +816,7 @@ two servers does not require reading the whole document.
 | `query_timeout` | `SearchIndexTool` only | `SearchIndexTool` only | Same. |
 | `monitoring` category | No category, `_meta.category` empty | Category present | The 10 monitoring tools need group enablement. |
 | Flag parsing | `argparse`, unknown flags silently discarded | cobra + pflag, unknown flags exit 2 | A typo in a client manifest must not look like a working configuration. `--mode`, `--profile` are accepted-and-deprecated; `--debug` maps to `--log-level debug`. |
+| `--transport stream` becomes `--transport http` | Python's `stream` meant Streamable HTTP | Reusing the word `stream` for a renamed transport would be ambiguous; the renamed value fails loudly at startup with the accepted list, so a copied manifest is corrected rather than silently served. |
 | Help and errors | Plain, one line | Styled on a terminal, one plain line when piped | No ANSI escapes ever reach a log or a pipe. |
 
 ## 9. Testing
