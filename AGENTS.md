@@ -27,3 +27,16 @@ Design document: `docs/superpowers/specs/2026-11-14-go-opensearch-mcp-core-desig
   skip when it is unset, so `make all` stays green without Docker.
 - Keep package dependencies pointing downward: domains → `toolkit` → `config`,
   `opensearch`. No cycles.
+
+## Memory (comem)
+
+- After each completed step (task implemented, reviewed, committed), record **one
+  decision/point record per meaningful choice** into comem — not a raw run log. A record
+  carries: the decision, the why, evidence (file:line, measured output) when a library or
+  behavior claim was verified, and the cost if wrong. The next session must be able to
+  reuse the previous step's details without re-deriving them.
+- Raw test/mutation outputs are never stored; only the conclusions and the rulings.
+- Maintain a single rolling **state pointer** record (current slice, commits, in-flight
+  work, binding maintainer rulings); revise it instead of stacking copies.
+- Maintainer rulings made in conversation (e.g. "no invented defensive checks for
+  errors the maintainer controls") are binding and recorded the same way.
