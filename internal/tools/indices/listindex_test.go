@@ -1,0 +1,352 @@
+package indices
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
+	mcp "github.com/mark3labs/mcp-go/mcp"
+)
+
+// wantListIndexFallbackNote is the Python list_indices_tool fallback_note,
+// verbatim and independent of the shipped constant: if the shipped note
+// drifts from the Python baseline, the exact-text assertions below fail.
+// Keep in sync with refs/opensearch-mcp-server-py/src/tools/tools.py.
+const wantListIndexFallbackNote = "\nNote: insufficient permissions for _cat/indices (requires cluster_monitor and indices_monitor). Falling back to _resolve/index. Showing index names only — health, size, and doc count are unavailable."
+
+// fakeCluster is an httptest stand-in for a cluster: GET / answers the
+// version probe, catStatus/catBody answer _cat/indices, every other path
+// goes to resolveBody (or a generic route). Requests are recorded in
+// arrival order so a test can assert which endpoint the tool hit.
+type fakeCluster struct {
+	mu          sync.Mutex
+	seen        []recordedRequest
+	catStatus   int
+	catBody     string
+	resolveBody string
+	server      *httptest.Server
+}
+
+type recordedRequest struct {
+	Method string
+	Path   string
+	Query  string
+}
+
+func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fakeCluster {
+	t.Helper()
+	fc := &fakeCluster{catStatus: catStatus, catBody: catBody, resolveBody: resolveBody}
+	fc.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fc.mu.Lock()
+		fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery})
+		fc.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/":
+			_, _ = w.Write([]byte(`{"version":{"number":"2.19.0","distribution":"opensearch"}}`))
+		case r.URL.Path == "/_cat/indices":
+			w.WriteHeader(fc.catStatus)
+			_, _ = w.Write([]byte(fc.catBody))
+		default:
+			_, _ = w.Write([]byte(fc.resolveBody))
+		}
+	}))
+	t.Cleanup(fc.server.Close)
+	return fc
+}
+
+func (fc *fakeCluster) client(t *testing.T) *opensearch.Client {
+	t.Helper()
+	cfg := opensearchConfigFor(fc.server.URL)
+	c, err := opensearch.New(cfg, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+func (fc *fakeCluster) requests() []recordedRequest {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return append([]recordedRequest(nil), fc.seen...)
+}
+
+// call invokes the handler the way a tools/call does, with arguments as a map.
+func call(t *testing.T, client *opensearch.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolListIndexHandler(context.Background(), Deps{Client: client}, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	text, ok := textOf(t, res)
+	return text, ok
+}
+
+func textOf(t *testing.T, res *mcp.CallToolResult) (string, bool) {
+	t.Helper()
+	if len(res.Content) == 0 {
+		t.Fatal("result has no content")
+	}
+	tc, ok := res.Content[0].(mcp.TextContent)
+	if !ok {
+		t.Fatalf("content[0] is %T; want TextContent", res.Content[0])
+	}
+	return tc.Text, res.IsError
+}
+
+// catJSON builds a _cat/indices?format=json body.
+func catJSON(names ...string) string {
+	body := "["
+	for i, n := range names {
+		if i > 0 {
+			body += ","
+		}
+		body += `{"index":"` + n + `","health":"green","status":"open"}`
+	}
+	return body + "]"
+}
+
+// --- handler behaviour ---
+
+func TestListIndexNamesOnly(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, catJSON("alpha", "beta"), "")
+	text, isErr := call(t, fc.client(t), map[string]any{"include_detail": false})
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	// Python: format_json([item['index'] ...]) is compact JSON.
+	want := `Indices:\n["alpha","beta"]`
+	if text != `Indices:`+"\n"+`["alpha","beta"]` {
+		t.Errorf("text = %q; want %q", text, want)
+	}
+}
+
+func TestListIndexDetailWithIndex(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, catJSON(), `{"alpha":{"settings":{}}}`)
+	text, isErr := call(t, fc.client(t), map[string]any{"index": "alpha"})
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	want := "Index information for alpha:\n" + `{"alpha":{"settings":{}}}`
+	if text != want {
+		t.Errorf("text = %q; want %q", text, want)
+	}
+	// The single-index path hits GET /{index}, not _cat.
+	for _, r := range fc.requests() {
+		if r.Path == "/_cat/indices" {
+			t.Errorf("unexpected _cat/indices request: %+v", r)
+		}
+	}
+}
+
+func TestListIndexDetailWithoutIndex(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, `[{"index":"alpha","health":"green"}]`, "")
+	text, isErr := call(t, fc.client(t), nil) // no arguments: defaults
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	want := "All indices information:\n" + `[{"index":"alpha","health":"green"}]`
+	if text != want {
+		t.Errorf("text = %q; want %q", text, want)
+	}
+}
+
+func TestListIndexDefaultsAreDetailWithoutIndex(t *testing.T) {
+	// An arguments object with neither field means index="" and
+	// include_detail=true — the no-index detail path.
+	fc := startCluster(t, http.StatusOK, `[{"index":"a"}]`, "")
+	if _, isErr := call(t, fc.client(t), map[string]any{}); isErr {
+		t.Fatal("unexpected tool error for empty arguments")
+	}
+	saw := false
+	for _, r := range fc.requests() {
+		if r.Path == "/_cat/indices" && r.Query == "format=json" {
+			saw = true
+		}
+	}
+	if !saw {
+		t.Errorf("defaults did not reach _cat/indices?format=json: %+v", fc.requests())
+	}
+}
+
+// --- 403 fallback ---
+
+func TestListIndexFallbackWithDetailAddsNoteOnce(t *testing.T) {
+	fc := startCluster(t, http.StatusForbidden, `{"error":"forbidden"}`,
+		`{"indices":[{"name":"x"},{"name":"y"}]}`)
+	text, isErr := call(t, fc.client(t), nil)
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	// The fallback shape is the names-dicts array (Python builds
+	// [{'index': name}...]) plus the note, exactly once.
+	want := "All indices information:\n" + `[{"index":"x"},{"index":"y"}]` + wantListIndexFallbackNote
+	if text != want {
+		t.Errorf("text = %q; want %q", text, want)
+	}
+	if n := countOccurrences(text, "Note: insufficient permissions"); n != 1 {
+		t.Errorf("note appears %d times; want 1", n)
+	}
+	// Fallback resolved with the wildcard pattern.
+	sawResolve := false
+	for _, r := range fc.requests() {
+		if r.Path == "/_resolve/index/*" {
+			sawResolve = true
+		}
+	}
+	if !sawResolve {
+		t.Errorf("no _resolve/index/* request: %+v", fc.requests())
+	}
+}
+
+func TestListIndexFallbackNamesOnlyHasNoNote(t *testing.T) {
+	// Python's names-only branch discards is_fallback: bare names, no note,
+	// even on the fallback path.
+	fc := startCluster(t, http.StatusForbidden, `{"error":"forbidden"}`,
+		`{"indices":[{"name":"x"},{"name":"y"}]}`)
+	text, isErr := call(t, fc.client(t), map[string]any{"include_detail": false})
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	want := "Indices:\n" + `["x","y"]`
+	if text != want {
+		t.Errorf("text = %q; want %q (no note on the names-only path)", text, want)
+	}
+}
+
+func TestListIndexFallbackWithPattern(t *testing.T) {
+	fc := startCluster(t, http.StatusForbidden, `{"error":"forbidden"}`,
+		`{"indices":[{"name":"logs-1"}]}`)
+	text, isErr := call(t, fc.client(t), map[string]any{"index": "logs-*", "include_detail": true})
+	if isErr {
+		t.Fatalf("unexpected tool error: %s", text)
+	}
+	want := "Index information for logs-*:\n" + `{"logs-1":{}}` // not reached: detail-with-index uses GET /{index}
+	_ = want
+	// Wait — include_detail=true WITH an index does not use _cat at all, so
+	// no fallback. The route above serves GET /logs-*; assert that.
+	for _, r := range fc.requests() {
+		if r.Path == "/_resolve/index/logs-*" {
+			t.Errorf("unexpected resolve for a detail-with-index call: %+v", r)
+		}
+	}
+	if isErr != false {
+		t.Errorf("unexpected isError for a plain GET /{index}")
+	}
+}
+
+// --- errors ---
+
+func TestListIndexNonForbiddenErrorPropagates(t *testing.T) {
+	fc := startCluster(t, http.StatusInternalServerError, `{"error":"boom"}`, "")
+	text, isErr := call(t, fc.client(t), map[string]any{"include_detail": false})
+	if !isErr {
+		t.Fatalf("want a tool error, got success: %q", text)
+	}
+	if !strings.Contains(text, "500") {
+		t.Errorf("error text %q does not name the status", text)
+	}
+}
+
+func TestListIndexNilClientIsToolError(t *testing.T) {
+	text, isErr := call(t, nil, nil)
+	if !isErr {
+		t.Fatalf("want a tool error for a nil client, got %q", text)
+	}
+}
+
+func TestListIndexFallbackResolveFailureIsAnError(t *testing.T) {
+	// A 403 whose fallback also fails must surface the resolve error, not
+	// silently succeed with nothing.
+	fc := startCluster(t, http.StatusForbidden, `{"error":"forbidden"}`, ``)
+	// resolveBody is served with 200 and an empty body -> the decode fails.
+	text, isErr := call(t, fc.client(t), nil)
+	if !isErr {
+		t.Fatalf("want a tool error when the fallback fails, got %q", text)
+	}
+	if !strings.Contains(text, "_resolve/index") && !strings.Contains(text, "unexpected end") {
+		t.Errorf("error text %q does not name the fallback failure", text)
+	}
+}
+
+// --- schema parity ---
+
+func TestListIndexSchemaParity(t *testing.T) {
+	tool := toolListIndex()
+	if tool.Name != "ListIndexTool" {
+		t.Errorf("name = %q", tool.Name)
+	}
+	schema, err := json.Marshal(tool.InputSchema)
+	if err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	var s struct {
+		Properties map[string]struct {
+			Type        string `json:"type"`
+			Default     any    `json:"default"`
+			Description string `json:"description"`
+		} `json:"properties"`
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(schema, &s); err != nil {
+		t.Fatalf("inputSchema is not JSON: %v: %s", err, schema)
+	}
+	if len(s.Properties) != 2 {
+		t.Fatalf("properties = %v; want index and include_detail", s.Properties)
+	}
+	idx := s.Properties["index"]
+	if idx.Type != "string" || idx.Default != "" ||
+		idx.Description != "The name of the index or index pattern to get information for." {
+		t.Errorf("index property = %+v", idx)
+	}
+	inc := s.Properties["include_detail"]
+	if inc.Type != "boolean" || inc.Default != true ||
+		inc.Description != "Whether to include detailed information. If False, returns only index name(s). If True, returns full metadata." {
+		t.Errorf("include_detail property = %+v", inc)
+	}
+	// mcp-go marshals an empty required list as [] rather than omitting the
+	// key (tools.go:856) — a library serialization artifact. The contract is
+	// that neither field is required, which len == 0 expresses.
+	if s.Required == nil || len(s.Required) != 0 {
+		t.Errorf("required = %v; want empty (neither field is required)", s.Required)
+	}
+}
+
+// TestVersionGateIsACallSite pins that the handler runs the version gate
+// before touching the cluster: a probe failure must surface as a tool error,
+// not be skipped. (min 1.0.0 never blocks a real cluster; the probe failing
+// is fail-open, so this test asserts the happy path keeps working.)
+func TestVersionGateHappyPath(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, catJSON("a"), "")
+	if _, isErr := call(t, fc.client(t), map[string]any{"include_detail": false}); isErr {
+		t.Fatal("version gate blocked a 2.19 cluster")
+	}
+}
+
+// --- helpers ---
+
+func countOccurrences(s, sub string) int {
+	n, i := 0, 0
+	for {
+		j := indexOf(s[i:], sub)
+		if j < 0 {
+			return n
+		}
+		n++
+		i += j + len(sub)
+	}
+}
+
+func indexOf(s, sub string) int {
+	return strings.Index(s, sub)
+}

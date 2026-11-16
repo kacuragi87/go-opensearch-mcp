@@ -7,6 +7,7 @@ import (
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
@@ -58,6 +59,6 @@ func New(deps Deps) *mcpgo.MCPServer {
 		// logger" instead of installing a default.
 		mcpgo.WithLogger(deps.Log),
 	)
-	registerTools(s, deps)
+	indices.Register(s, indices.Deps{Client: deps.Client})
 	return s
 }
