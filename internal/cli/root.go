@@ -116,9 +116,10 @@ func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 	// channel (spec §6, "Output discipline"), so any startup banner here would
 	// be protocol corruption.
 	//
-	// The two zeroes are honest until stage 3: no tool and no category is
-	// registered yet, so ConfigLoaded reports an empty registry.
-	logging.ConfigLoaded(log, cfg.Server.Transport, 0, 0)
+	// The tool count is the number mcpserver registers (ListIndexTool, so 1);
+	// keep it in sync with mcpserver's registerTools list. The category count is
+	// 0 until the policy slice lands a filter matrix.
+	logging.ConfigLoaded(log, cfg.Server.Transport, 1, 0)
 	err = mcpserver.Run(cmd.Context(), mcpserver.Deps{
 		Config: cfg,
 		Log:    log,

@@ -429,8 +429,8 @@ func TestRunStdioServesToolsList(t *testing.T) {
 	if result.Tools == nil {
 		t.Fatal("tools/list result has no tools field")
 	}
-	if len(*result.Tools) != 0 {
-		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	if len(*result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*result.Tools))
 	}
 }
 
@@ -517,8 +517,8 @@ func TestRunServerDiscoveryFailureStillServesToolsList(t *testing.T) {
 	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
 		t.Fatalf("frame is not a tools/list result: %s", lines[0])
 	}
-	if len(*result.Tools) != 0 {
-		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	if len(*result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*result.Tools))
 	}
 
 	if !strings.Contains(errOut.String(), "node discovery failed") {

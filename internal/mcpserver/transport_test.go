@@ -89,9 +89,9 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 		t.Errorf("serverInfo.name = %q; want mcp-opensearch", init.Result.ServerInfo.Name)
 	}
 
-	// A second request over the same listener: tools/list must be an empty array,
-	// not an error and not a missing field. Both requests go to one addr, so this
-	// also pins that /mcp and /health share a listener.
+	// A second request over the same listener: tools/list must name the
+	// registered tools, not error and not be a missing field. Both requests go
+	// to one addr, so this also pins that /mcp and /health share a listener.
 	toolsResp, err := client.Post(base+"/mcp", "application/json",
 		strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
 	if err != nil {
@@ -109,8 +109,8 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	if tools.Result.Tools == nil {
 		t.Fatal("tools/list result has no tools field")
 	}
-	if len(*tools.Result.Tools) != 0 {
-		t.Errorf("tools/list returned %d tools; want 0", len(*tools.Result.Tools))
+	if len(*tools.Result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*tools.Result.Tools))
 	}
 
 	// Close this side's idle connections before asking the server to stop. A
@@ -373,8 +373,8 @@ func TestRunHTTPWithDiscoveryFailureStaysReadyAndServesToolsList(t *testing.T) {
 	if tools.Result.Tools == nil {
 		t.Fatal("tools/list result has no tools field")
 	}
-	if len(*tools.Result.Tools) != 0 {
-		t.Errorf("tools/list returned %d tools; want 0", len(*tools.Result.Tools))
+	if len(*tools.Result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*tools.Result.Tools))
 	}
 
 	if !ready() {
@@ -438,8 +438,8 @@ func TestRunStdioWithDiscoveryFailureStillServesToolsList(t *testing.T) {
 	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
 		t.Fatalf("frame is not a tools/list result: %s", lines[0])
 	}
-	if len(*result.Tools) != 0 {
-		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	if len(*result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*result.Tools))
 	}
 
 	if !strings.Contains(logBuf.String(), "node discovery failed") {

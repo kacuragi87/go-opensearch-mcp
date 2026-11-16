@@ -30,23 +30,23 @@ type Deps struct {
 	Client *opensearch.Client
 }
 
-// New builds the MCP server: one construction site, so Run never has to reopen a
-// value it already holds and there is exactly one place where capabilities are
-// added.
+// New builds the MCP server and registers the tools this build ships: one
+// construction site, so Run never has to reopen a value it already holds and
+// there is exactly one place where capabilities are added and one list of
+// tools to reason about.
 //
 // The import is aliased mcpgo because this package is itself named mcpserver:
 // calling mcpserver.NewMCPServer inside package mcpserver reads like a self-call.
 func New(deps Deps) *mcpgo.MCPServer {
-	return mcpgo.NewMCPServer(
+	s := mcpgo.NewMCPServer(
 		"mcp-opensearch",
 		buildinfo.Version,
-		// No tool or resource is registered until stage 3, so tools/list must
-		// answer with an empty list rather than an error; listChanged stays false
-		// because nothing will ever be added at runtime.
+		// Tools are registered at construction, never at runtime, so
+		// listChanged stays false and no tools/listChanged notification is ever
+		// sent; a client that lists once at startup sees the full set.
 		mcpgo.WithToolCapabilities(false),
-		// Recovery keeps a panicking tool handler from taking the session with it.
-		// It wraps handlers, not the transport, and is a no-op until stage 3
-		// registers the first tool.
+		// Recovery keeps a panicking tool handler from taking the session with
+		// it. It wraps handlers, not the transport.
 		mcpgo.WithRecovery(),
 		// WithLogging is what makes logging/setLevel answer {} instead of
 		// -32601: clients send it as a separate request after initialize, and a
@@ -58,4 +58,6 @@ func New(deps Deps) *mcpgo.MCPServer {
 		// logger" instead of installing a default.
 		mcpgo.WithLogger(deps.Log),
 	)
+	registerTools(s, deps)
+	return s
 }
