@@ -735,9 +735,12 @@ Therefore `[metrics] listen_addr` starts a separate HTTP listener with only `/me
   layers see.
 - `error_type` for `tool_errors_total` comes from a typed domain error, not from text. Mapping:
   `os.ErrDeadlineExceeded`/`context.DeadlineExceeded` → `timeout`; HTTP 401/403 → `auth`;
-  404 → `not_found`; exceeding `max_response_size` → `too_large`; cluster version below
-  `min_version` → `unsupported_version`; other non-2xx → `upstream`; argument parse failure →
-  `validation`.
+  404 → `not_found`; 408 → `timeout` (a proxy or cluster giving up on a slow request is a
+  timeout, not an unknown upstream failure); exceeding `max_response_size` → `too_large`;
+  cluster version below `min_version` → `unsupported_version`; other non-2xx → `upstream`;
+  argument parse failure → `validation`. A write method rejected by the write gate (§5) is
+  `validation` too: the closed set has no `write_blocked` member, and the dedicated
+  `write_blocked_total` counter carries that signal separately.
 - `validation_errors` and `write_blocked` are incremented in the same places where the error is
   produced, so they cannot diverge from an actual rejection.
 - The scrape carries the tables above and nothing else. `VictoriaMetrics/metrics` can also publish
