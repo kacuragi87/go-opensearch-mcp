@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -430,6 +431,98 @@ func TestRunStdioServesToolsList(t *testing.T) {
 	}
 	if len(*result.Tools) != 0 {
 		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	}
+}
+
+// TestRunServerClientConstructionFailure pins the path where the config passes
+// validation and the client still cannot be built: an unreadable certificate
+// file is accepted by the config layer, which only checks that the key is set,
+// and fails in New, which reads it. The process must exit non-zero, name the
+// setting on stderr, and leave stdout untouched, which in stdio mode is the
+// JSON-RPC channel.
+func TestRunServerClientConstructionFailure(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OPENSEARCH_URL", "https://localhost:9200")
+	t.Setenv("OPENSEARCH_CA_CERT_PATH", filepath.Join(t.TempDir(), "missing.pem"))
+
+	root, out, errOut := newTestRoot(t)
+	err := Execute(context.Background(), root, []string{})
+	if err == nil {
+		t.Fatal("want an error when the certificate file cannot be read")
+	}
+	if code := exitCodeOf(err); code != 1 {
+		t.Errorf("exit code = %d; want 1 (runtime failure)", code)
+	}
+	if got := out.String(); got != "" {
+		t.Errorf("stdout = %q; want nothing", got)
+	}
+	if !strings.Contains(errOut.String(), "opensearch.ca_cert_path") {
+		t.Errorf("stderr = %q; want it to name opensearch.ca_cert_path", errOut.String())
+	}
+}
+
+// closedPortURL returns the base URL of a port that was free a moment ago: a
+// listener is opened and closed, so a dial to the port is refused rather than
+// timing out. It names an unreachable cluster without depending on what the
+// developer's machine happens to run on a fixed port.
+func closedPortURL(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return "http://" + addr
+}
+
+// TestRunServerDiscoveryFailureStillServesToolsList proves the client is really
+// wired into runServer, not just that New is nil-safe: with discovery enabled,
+// the unreachable cluster produces a logged warning from the constructed
+// client, and tools/list still answers. A tree that skipped the construction
+// would pass the tools/list half and fail the log half.
+func TestRunServerDiscoveryFailureStillServesToolsList(t *testing.T) {
+	clearConfigEnv(t)
+	t.Setenv("OPENSEARCH_URL", closedPortURL(t))
+	t.Setenv("OPENSEARCH_DISCOVER_NODES", "true")
+	// The dial to a closed port fails fast, but the timeout bounds the request
+	// in case the port is blackholed rather than refused.
+	t.Setenv("OPENSEARCH_TIMEOUT", "200ms")
+
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")
+	var out, errOut bytes.Buffer
+
+	root := NewRootCommand(Deps{})
+	root.SetOut(&out)
+	root.SetErr(&errOut)
+	root.SetIn(in)
+
+	if err := Execute(context.Background(), root, []string{}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("stdout has %d lines; want exactly one JSON-RPC frame: %q", len(lines), out.String())
+	}
+	var frame struct {
+		Result json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &frame); err != nil {
+		t.Fatalf("stdout is not a JSON-RPC frame: %q: %v", lines[0], err)
+	}
+	var result struct {
+		Tools *[]json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
+		t.Fatalf("frame is not a tools/list result: %s", lines[0])
+	}
+	if len(*result.Tools) != 0 {
+		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	}
+
+	if !strings.Contains(errOut.String(), "node discovery failed") {
+		t.Errorf("stderr = %q; want the discovery failure from the constructed client", errOut.String())
 	}
 }
 

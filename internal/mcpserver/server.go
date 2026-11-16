@@ -6,6 +6,7 @@ import (
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
@@ -17,11 +18,16 @@ import (
 // In and Out are the stdio streams rather than os.Stdin/os.Stdout so a test can
 // drive a whole session through buffers; nil means the process's own streams, so
 // production wiring stays implicit.
+//
+// Client is the cluster connection; nil means "no client". nil is a legal state
+// every test that does not construct one runs in, so any code that reads the
+// field must nil-check first rather than assume the production wiring.
 type Deps struct {
 	Config config.Config
 	Log    *slog.Logger
 	In     io.Reader
 	Out    io.Writer
+	Client *opensearch.Client
 }
 
 // New builds the MCP server: one construction site, so Run never has to reopen a

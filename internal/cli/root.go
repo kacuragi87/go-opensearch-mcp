@@ -7,6 +7,7 @@ import (
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
 	"github.com/spf13/cobra"
 )
 
@@ -95,6 +96,22 @@ func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 		return &ExitError{Code: 2, Err: err}
 	}
 
+	// The client is built after validation, once, here: New re-validates the
+	// URLs it is given (it is exported and callable without the config layer)
+	// and reads the certificate files, so a failure names the setting instead
+	// of surfacing as a dial error on the first request.
+	//
+	// New makes no request, so an unreachable cluster cannot fail or delay
+	// startup here; readiness is not gated on the cluster answering.
+	client, err := opensearch.New(cfg.OpenSearch, nil)
+	if err != nil {
+		logging.StartupFailed(log, err)
+		return err // exit 1: a runtime failure, not a usage error
+	}
+	// Deferred, not called at the end: every exit path after this point —
+	// including Run's own errors — must release the client's idle connections.
+	defer client.Close()
+
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel (spec §6, "Output discipline"), so any startup banner here would
 	// be protocol corruption.
@@ -107,6 +124,7 @@ func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 		Log:    log,
 		In:     cmd.InOrStdin(),
 		Out:    cmd.OutOrStdout(),
+		Client: client,
 	})
 	if err != nil {
 		logging.StartupFailed(log, err)
