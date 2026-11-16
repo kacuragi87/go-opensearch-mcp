@@ -898,13 +898,25 @@ two servers does not require reading the whole document.
 Stage 2 follows stage 1 because the metric collection points live in the client and in the
 hooks; there is nothing to instrument before that.
 
-**Stages 0–2 do not put the client in the binary.** They deliver the packages and their tests; the
-seam that constructs a client in `runServer`, passes it to the server, and starts node discovery
-after the listener is up is a separate task. Until it lands, `internal/opensearch` is imported by
-nothing but itself, `opensearch.discover_nodes` has no reader, and the stage 1 and 2 definitions of
-done are met by tests rather than by the running process. This is recorded so the gap is a decision
-with an owner instead of a surprise at stage 3, when the first tool handler needs a `*Client` and
-there is none to pass.
+### Delivery model: vertical slices (supersedes the stage sequence)
+
+Stages 3–5 are delivered as **vertical slices**, not as horizontal layers: one slice = the
+minimal piece of infrastructure plus one tool, end to end, with `make all` green after each
+slice. The `2026-11-15-core-stages-0-2` plan (tasks 1–19) is superseded by this model; its
+stages 0–1 content is already merged, and its tasks 12–17 (metrics) are deferred to the first
+slice that needs a metric they own.
+
+- **Slice 1 — ListIndexTool, no metrics.** Wires the client into the binary (the former
+  deferred "wire the client into the binary" task: `runServer` builds `opensearch.New`,
+  `mcpserver.Deps.Client`, discovery after readiness), adds a minimal tool registry
+  (`tools/list` returns registered tools; category filters are stubbed to "always enabled",
+  the full filter matrix stays a later slice), and implements `ListIndexTool` with its 403
+  fallback and the output formats of §"Output format".
+- Metrics hooks, `write_blocked`/`validation_errors` counters and `/metrics` land in a later
+  slice — after at least one tool exists to observe, so the recorder methods get their
+  consumers in the same slice that defines them.
+- Tool-filter policies (categories, regex, overrides, `max_size_limit`) land as their own
+  slice once a second tool exists to filter against.
 
 ## 11. Left to the implementer's judgment
 
