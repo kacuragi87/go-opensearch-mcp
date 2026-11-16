@@ -35,7 +35,11 @@ func Run(ctx context.Context, deps Deps) error {
 	case "http":
 		return runHTTP(ctx, s, health, deps)
 	default:
-		return fmt.Errorf("unknown transport %q: use stdio or http", deps.Config.Server.Transport)
+		// Unreachable through the CLI -- config.Validate rejects the same value
+		// first -- but Run is also called directly, and a transport with no
+		// implementation is a programming error worth naming rather than a
+		// silent no-op. Wording matches validate.go so the two never disagree.
+		return fmt.Errorf("unknown transport %q: want stdio or http", deps.Config.Server.Transport)
 	}
 }
 
@@ -52,8 +56,10 @@ func runStdio(ctx context.Context, s *mcpgo.MCPServer, health *Health, deps Deps
 		out = os.Stdout
 	}
 
-	// A stdio process is up by definition once Listen is called: there is no
-	// listener to bind, and nothing can probe a readiness endpoint anyway.
+	// A stdio process has no listener to bind, so it is ready as soon as the
+	// streams are resolved -- before the first read, not after Listen returns
+	// (which only happens at EOF). Nothing can probe a readiness endpoint in this
+	// mode anyway; the flag exists so both transports report the same shape.
 	health.SetReady(true)
 
 	err := mcpgo.NewStdioServer(s).Listen(ctx, in, out)
@@ -73,22 +79,40 @@ func runHTTP(ctx context.Context, s *mcpgo.MCPServer, health *Health, deps Deps)
 
 	// Bind before serving and before reporting ready: a port conflict must be an
 	// error from Run, not a process that looks alive and answers 503.
-	ln, err := net.Listen("tcp", cfg.Host+":"+strconv.Itoa(cfg.Port))
+	//
+	// JoinHostPort rather than string concatenation: config validation accepts any
+	// non-empty host, and "::1" concatenated with a port yields "too many colons
+	// in address", which names nothing the user can see in their config.
+	ln, err := net.Listen("tcp", net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)))
 	if err != nil {
 		return err
 	}
 
 	mux := health.Mux()
-	mux.Handle("/mcp", mcpgo.NewStreamableHTTPServer(s,
-		mcpgo.WithEndpointPath("/mcp"),
+	// The handler is kept, not just mounted: StreamableHTTPServer.Shutdown closes
+	// each session's done channel, and that is the only way a client-held GET
+	// stream returns without the client hanging up. http.Server.Shutdown does not
+	// cancel in-flight request contexts, so without this call a single attached
+	// SSE stream makes every SIGTERM wait out the full grace and report a clean
+	// shutdown as an error.
+	handler := mcpgo.NewStreamableHTTPServer(s,
 		// Stateless: this server holds no per-client state, so a request may land
 		// on any process and a client need not pin a session to one pod.
 		mcpgo.WithStateLess(true),
-	))
+		mcpgo.WithStreamableHTTPLogger(deps.Log),
+	)
+	mux.Handle("/mcp", handler)
 
 	// No Addr: it is dead weight once a listener exists, and it invites a later
 	// ListenAndServe that would bind a second time.
-	srv := &http.Server{Handler: mux}
+	srv := &http.Server{
+		Handler: mux,
+		// Bound the time a client may take to send request headers. Without it a
+		// connection that opens and then says nothing is held for as long as it
+		// likes, which is the classic slowloris shape (CWE-400). This is a
+		// hardening measure, not a shutdown concern.
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 
 	// Buffered so the serve goroutine can always report its outcome and exit,
 	// even on the shutdown path where nothing may read it immediately.
@@ -110,15 +134,20 @@ func runHTTP(ctx context.Context, s *mcpgo.MCPServer, health *Health, deps Deps)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
+
+	// Release the listening streams first, then let in-flight requests finish.
+	// The order matters and is safe in this direction: CloseSessions only closes
+	// each session's done channel, so a tool call already running still completes
+	// and srv.Shutdown waits for it. Reversing the two would make srv.Shutdown
+	// block on the listening streams until the grace expired.
+	if err := handler.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("http shutdown: %w", err)
+	}
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		// The grace elapsed with a request still in flight. Reporting it is the
 		// honest outcome: the caller exits non-zero, so whoever sent SIGTERM
 		// learns the drain was truncated instead of seeing a clean exit over a
-		// half-served response. Note net/http waits a hard-coded five seconds
-		// for a connection a client opened and then never used before it
-		// considers it idle (golang/go#22682); a client that hangs up when it is
-		// done never reaches this branch, and one that vanishes mid-handshake
-		// cannot hold the process past the grace.
+		// half-served response.
 		return fmt.Errorf("http shutdown: %w", err)
 	}
 	select {

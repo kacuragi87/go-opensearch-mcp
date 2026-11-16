@@ -27,6 +27,9 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	cfg.Server.Host, cfg.Server.Port = "127.0.0.1", portOf(t, addr)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	// Registered before the goroutine starts: if any Fatal below fires, the test
+	// must not leave Run serving for the rest of the binary's life.
+	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, Deps{Config: cfg, Log: logging.New(nil, "error", "text")}) }()
 
@@ -38,9 +41,9 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	client := &http.Client{Transport: tr}
 
 	base := "http://" + addr
-	// Poll readiness, not liveness: liveness answers 200 before Run has bound
-	// anything, so a version of this test that polled it would pass even if
-	// runHTTP never called SetReady(true). Readiness is the probe that changes.
+	// Poll readiness, not liveness: liveness answers 200 regardless of the ready
+	// flag, so polling it would let this test pass even if runHTTP never called
+	// SetReady(true). Readiness is the probe that actually changes.
 	waitFor(t, 2*time.Second, func() bool {
 		resp, err := client.Get(base + "/health/readiness")
 		if err != nil {

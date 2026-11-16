@@ -8,10 +8,10 @@ import (
 	"sync/atomic"
 )
 
-// Health is the readiness state of one server process. It is a value rather than
-// package-level state so that two Run calls in one test binary cannot observe
-// each other's flag; the zero value means "not ready", which is the state an
-// unstarted process should report.
+// Health is the readiness state of one server process. It is a per-Run instance
+// so that two Run calls in one test binary cannot observe each other's flag; the
+// zero value means "not ready", which is the state an unstarted process should
+// report. It holds an atomic.Bool and must not be copied.
 //
 // It deliberately holds no client and no config. A readiness probe that asked
 // the cluster would report "not ready" during an OpenSearch outage and get the
@@ -21,9 +21,9 @@ type Health struct {
 	ready atomic.Bool
 }
 
-// SetReady publishes the transition to "serving". It is called after the
-// listener is bound, so a 200 can never be observed before a connection would
-// have succeeded.
+// SetReady publishes the transition to "serving". The HTTP path calls it after
+// the listener is bound, so a 200 can never be observed before a connection
+// would have succeeded; the stdio path has no listener and calls it at once.
 func (h *Health) SetReady(ready bool) { h.ready.Store(ready) }
 
 // Mux returns the probe routes on a fresh mux. A new mux per call keeps the

@@ -38,10 +38,18 @@ func New(deps Deps) *mcpgo.MCPServer {
 		// answer with an empty list rather than an error; listChanged stays false
 		// because nothing will ever be added at runtime.
 		mcpgo.WithToolCapabilities(false),
-		// Recovery keeps a panicking handler from taking the transport with it.
+		// Recovery keeps a panicking tool handler from taking the session with it.
+		// It wraps handlers, not the transport, and is a no-op until stage 3
+		// registers the first tool.
 		mcpgo.WithRecovery(),
 		// WithLogging is what makes logging/setLevel answer {} instead of
-		// -32601: clients probe it during initialize handshakes.
+		// -32601: clients send it as a separate request after initialize, and a
+		// refusal there is a capability mismatch they did not ask for.
 		mcpgo.WithLogging(),
+		// Route the library's own records through the configured logger rather
+		// than letting it fall back to slog.Default(), which ignores --log-level
+		// and --log-format. nil is safe: the library treats it as "no request
+		// logger" instead of installing a default.
+		mcpgo.WithLogger(deps.Log),
 	)
 }
