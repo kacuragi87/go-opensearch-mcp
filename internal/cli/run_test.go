@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -366,3 +369,71 @@ func TestRunServerLogLevelErrorSilencesWarnings(t *testing.T) {
 		t.Errorf("stderr = %q; --log-level error must silence the warning", errOut.String())
 	}
 }
+
+func TestRunStdioServesToolsList(t *testing.T) {
+	clearConfigEnv(t)
+	// The server refuses to start without a node URL, so this test would fail at
+	// validation -- not at the assertion it exists for. Nothing here reaches the
+	// network: `tools/list` is answered by the registry, and no tool exists yet.
+	t.Setenv("OPENSEARCH_URL", "https://localhost:9200")
+
+	in := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")
+	var out bytes.Buffer
+
+	root := NewRootCommand(Deps{})
+	root.SetOut(&out)
+	root.SetErr(io.Discard)
+	root.SetIn(in)
+
+	// An explicit empty slice, never nil: cobra treats a nil arg list as "unset"
+	// and falls back to os.Args[1:], which under `go test` holds the test
+	// binary's own flags.
+	//
+	// The stdio transport returns when the input is exhausted, so this does not block.
+	if err := Execute(context.Background(), root, []string{}); err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if !strings.Contains(out.String(), `"tools"`) {
+		t.Errorf("stdout carries no tools/list response: %q", out.String())
+	}
+	// Every line on stdout must be a JSON-RPC frame. A substring check alone
+	// passes with a banner in front of the response, which is exactly the
+	// regression this test exists to catch.
+	//
+	// Split without TrimSpace: trimming the whole string would swallow a blank
+	// line before or after the frame, and a banner can be whitespace.
+	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("stdout has %d lines; want exactly one JSON-RPC frame: %q", len(lines), out.String())
+	}
+	var frame struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      int             `json:"id"`
+		Result  json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &frame); err != nil {
+		t.Fatalf("stdout is not a JSON-RPC frame: %q: %v", lines[0], err)
+	}
+	if frame.JSONRPC != "2.0" || frame.ID != 1 {
+		t.Errorf("frame = %+v; want jsonrpc 2.0, id 1", frame)
+	}
+	// The frame must be the answer to the request this test sent, not any frame
+	// that happens to be valid JSON-RPC.
+	var result struct {
+		Tools *[]json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(frame.Result, &result); err != nil {
+		t.Fatalf("result is not a tools/list result: %s: %v", frame.Result, err)
+	}
+	if result.Tools == nil {
+		t.Fatal("tools/list result has no tools field")
+	}
+	if len(*result.Tools) != 0 {
+		t.Errorf("tools/list returned %d tools; want 0", len(*result.Tools))
+	}
+}
+
+// A stray positional argument is a usage error, so it must exit 2 like an
+// unknown flag. Task 4 pinned this in TestRunStrayArgumentExitsTwo when the Args
+// wrapper landed; the case is not repeated here because Task 6 does not touch
+// that path and a second copy would only drift.

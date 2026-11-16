@@ -6,11 +6,14 @@ import (
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver"
 	"github.com/spf13/cobra"
 )
 
 // Deps carries what the command needs from the rest of the program. It is
-// empty in this task; Task 6 adds the config, logger and server.
+// distinct from mcpserver.Deps even where it holds the same things: this type is
+// the CLI's seam for tests, and growing it must not change the server's
+// constructor.
 type Deps struct{}
 
 // NewRootCommand is the single exported entry point for the command tree: it
@@ -60,10 +63,10 @@ func newRootCommand() *cobra.Command {
 	return root
 }
 
-// runServer resolves the configuration, logs the env warnings and validates the
-// result. The server itself arrives in Task 6, which is why nothing is started
-// here; for the same reason there is no success banner, only the warnings (see
-// loadConfig).
+// runServer resolves the configuration, logs the env warnings, validates the
+// result and then serves the MCP server over the configured transport. It
+// returns when the command's context is cancelled — the context fang cancels on
+// SIGINT/SIGTERM — so graceful shutdown needs no signal handling here.
 func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 	cfg, warnings, err := loadConfig(flags, os.LookupEnv)
 	if err != nil {
@@ -91,10 +94,24 @@ func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 	if err := cfg.Validate(); err != nil {
 		return &ExitError{Code: 2, Err: err}
 	}
+
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel (spec §6, "Output discipline"), so any startup banner here would
-	// be protocol corruption; Task 6 is where something legitimate starts
-	// writing there.
+	// be protocol corruption.
+	//
+	// The two zeroes are honest until stage 3: no tool and no category is
+	// registered yet, so ConfigLoaded reports an empty registry.
+	logging.ConfigLoaded(log, cfg.Server.Transport, 0, 0)
+	err = mcpserver.Run(cmd.Context(), mcpserver.Deps{
+		Config: cfg,
+		Log:    log,
+		In:     cmd.InOrStdin(),
+		Out:    cmd.OutOrStdout(),
+	})
+	if err != nil {
+		logging.StartupFailed(log, err)
+		return err // exit 1: a runtime failure, not a usage error
+	}
 	return nil
 }
 
