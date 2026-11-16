@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -56,6 +57,12 @@ type Client struct {
 	// installs the RoundTripper that does, and keeping it in the struct is what lets
 	// that happen without changing New's signature a second time.
 	metrics Metrics
+	// versionMu guards the version cache. version is nil until a probe succeeds,
+	// and versionWait is non-nil only while a probe is in flight; both invariants
+	// are what let concurrent callers share one `GET /` (see ClusterVersion).
+	versionMu   sync.Mutex
+	version     *Version
+	versionWait chan struct{}
 }
 
 // New builds a Client from cfg. m may be nil, meaning "do not measure".
