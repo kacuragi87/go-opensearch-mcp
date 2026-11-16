@@ -825,6 +825,49 @@ func TestCloseIsIdempotent(t *testing.T) {
 	}
 }
 
+// A failed request is not retried on another node: one attempt, one error.
+//
+// This is spec §6's "no failover in the core", and it is pinned rather than left
+// implicit because the opposite behaviour is the tempting thing to add: a loop over
+// the node list looks like an improvement. It changes what an error means (the
+// caller learns "something failed" instead of "this node failed") and it multiplies
+// upstream_requests_total, which Task 12 counts per wire request. Retry belongs in
+// its own task with its own metric label.
+//
+// The server counts connections, so a retry against the same node is visible: the
+// second node would refuse too, but a loop would show up as more than one attempt.
+func TestDoDoesNotRetryAgainstAnotherNode(t *testing.T) {
+	var attempts atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	// Close immediately: every request to this node fails at the dial.
+	deadURL := dead.URL
+	dead.Close()
+
+	// Two nodes, the dead one first: a failover implementation would reach the
+	// live one on the same call.
+	c := newTestClient(t, deadURL, func(cfg *config.OpenSearch) {
+		cfg.URL = []string{deadURL, srv.URL}
+	})
+
+	_, err := c.Do(context.Background(), Request{Method: "GET", Path: "/"})
+	if err == nil {
+		t.Fatal("want an error: the first node is unreachable")
+	}
+	// Attempts counts the live server; the dead one never accepted a connection.
+	if got := attempts.Load(); got != 0 {
+		t.Errorf("live node saw %d requests on a single Do; a retry would have reached it", got)
+	}
+}
+
 func TestNilMetricsIsAccepted(t *testing.T) {
 	cfg := config.Defaults().OpenSearch
 	cfg.URL = []string{"http://127.0.0.1:1"}

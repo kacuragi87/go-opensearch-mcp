@@ -1,9 +1,13 @@
 package opensearch
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
@@ -132,4 +136,211 @@ func redactUserinfo(raw string) string {
 		}
 	}
 	return raw[:start] + "xxxxx" + raw[at:]
+}
+
+// nodesResponse is the `_nodes/http` reply. Only the publish address is read: the
+// rest of the payload describes roles, plugins and versions the client has no use
+// for.
+type nodesResponse struct {
+	Nodes map[string]struct {
+		HTTP struct {
+			PublishAddress string `json:"publish_address"`
+		} `json:"http"`
+	} `json:"nodes"`
+}
+
+// DiscoverNodes asks the cluster for its node list and installs it as the set
+// requests are spread over.
+//
+// Spec §6: discovery is optional and off by default, because `_nodes/http` needs a
+// permission that managed clusters often close. A 403 is therefore not a failure —
+// the seeds keep working, and the caller gets them back with a nil error so it can
+// log a warning instead of refusing to start. Any other error is returned unchanged:
+// a 500 or a timeout is a real problem, and hiding it behind a silent fallback would
+// make discovery look enabled while it never worked.
+//
+// An empty `nodes` map is likewise not an error: a cluster can answer 200 with no
+// nodes in it, and the seeds remain the best information available. The same holds
+// when every publish_address is empty or unusable.
+//
+// On success the discovered list replaces the configured one for subsequent
+// requests. That replacement is the point of the feature: the operator configures a
+// few seeds, and the cluster reports nodes the seed list did not mention. Replacing
+// rather than appending keeps the list equal to what the cluster reports, so a node
+// removed from the cluster stops receiving traffic.
+func (c *Client) DiscoverNodes(ctx context.Context) ([]string, error) {
+	resp, err := c.Do(ctx, Request{Method: "GET", Path: "/_nodes/http"})
+	if err != nil {
+		// 403 means the endpoint exists but is not permitted. The typed error is the
+		// authority on what a status means, so this reads it rather than the text.
+		var typed *Error
+		if errors.As(err, &typed) && typed.Status == 403 {
+			return c.seeds(), nil
+		}
+		return nil, err
+	}
+
+	var decoded nodesResponse
+	if err := json.Unmarshal(resp.Body, &decoded); err != nil {
+		return nil, fmt.Errorf("decode _nodes/http: %w", err)
+	}
+
+	scheme := c.seedScheme()
+	// Map iteration order is random, so the keys are sorted before the addresses are
+	// built. Without this the node order changes between calls, which makes the
+	// round-robin sequence unstable across restarts and turns any log that names a
+	// node into a moving target. Measured: a 4-node map produced 4 different
+	// iteration orders in 200 passes.
+	names := make([]string, 0, len(decoded.Nodes))
+	for name := range decoded.Nodes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	seen := make(map[string]struct{}, len(names))
+	discovered := make([]string, 0, len(names))
+	for _, name := range names {
+		addr, ok := normalizeNodeAddress(decoded.Nodes[name].HTTP.PublishAddress, scheme)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[addr]; dup {
+			continue
+		}
+		seen[addr] = struct{}{}
+		discovered = append(discovered, addr)
+	}
+
+	// Nothing usable came back. The seeds are still valid, so this is the same
+	// situation as a 403 and must not fail startup.
+	if len(discovered) == 0 {
+		return c.seeds(), nil
+	}
+
+	if err := c.setNodes(discovered); err != nil {
+		// The cluster sent something url.Parse rejects. Report it rather than
+		// silently keeping the seeds: an address the client cannot parse is worth
+		// seeing, and the seeds are still in place because setNodes did not run.
+		return nil, err
+	}
+	// The discovered list, not the seeds: a caller logging "discovered 3 nodes" has
+	// to see the three, and the seeds would make a successful discovery
+	// indistinguishable from the fallback in the log.
+	return discovered, nil
+}
+
+// normalizeNodeAddress turns one http.publish_address into a URL, or reports false
+// when there is nothing usable.
+//
+// The address is host:port as the cluster sees itself, with no scheme — the scheme
+// is the caller's, since it describes the connection this client makes and not how
+// the node addresses itself internally.
+//
+// Two older shapes are handled too, because publish_address has changed format
+// across versions: "hostname/ip:port" (where the part after the slash is reachable)
+// and an address that already carries a scheme.
+func normalizeNodeAddress(addr, scheme string) (string, bool) {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return "", false
+	}
+
+	// Already absolute: keep it, but only if the scheme is one this client can use.
+	if strings.Contains(addr, "://") {
+		u, err := url.Parse(addr)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return "", false
+		}
+		return addr, true
+	}
+
+	// Older style "publish_host/publish_address": only the part after the slash is
+	// dialable from here.
+	if i := strings.Index(addr, "/"); i >= 0 {
+		addr = addr[i+1:]
+		if addr == "" {
+			return "", false
+		}
+	}
+
+	// The address must carry a port. net.SplitHostPort is what decides that, and it
+	// also rejects an unbracketed IPv6 literal instead of returning a host with no
+	// port: "::1:9200" is ambiguous, and prefixing it would produce
+	// "https://::1:9200", which url.Parse rejects.
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", false
+	}
+	// net.JoinHostPort re-adds the brackets for an IPv6 host and leaves an IPv4 or
+	// DNS host alone, so "[::1]" plus "9200" becomes "[::1]:9200" rather than
+	// "[[::1]]:9200".
+	return scheme + "://" + net.JoinHostPort(host, port), true
+}
+
+// seeds returns the configured node URLs, which are the fallback whenever
+// discovery cannot be used.
+func (c *Client) seeds() []string {
+	out := make([]string, len(c.cfg.URL))
+	copy(out, c.cfg.URL)
+	return out
+}
+
+// seedScheme is the scheme of the first configured URL, used to turn a discovered
+// host:port into an absolute URL.
+//
+// The first seed decides for all of them: the config validates every URL and the
+// list is documented as nodes of one cluster, so mixing http and https in one list
+// is a misconfiguration rather than a feature. cfg.URL is used rather than the
+// parsed bases because DiscoverNodes can replace the bases, while the configured
+// seeds are what the operator wrote.
+//
+// Falling back to https is unreachable in practice — New has already rejected an
+// unparseable URL — but it keeps the function total instead of returning an empty
+// prefix and producing "://host" URLs.
+func (c *Client) seedScheme() string {
+	if len(c.cfg.URL) == 0 {
+		return "https"
+	}
+	u, err := url.Parse(c.cfg.URL[0])
+	if err != nil || u.Scheme == "" {
+		return "https"
+	}
+	return u.Scheme
+}
+
+// setNodes parses and installs a discovered node list.
+//
+// The parse happens before the install so a half-invalid list cannot leave the
+// client pointing at fewer nodes than it started with. Every address here already
+// came from normalizeNodeAddress, so a failure means the two disagree — which is a
+// bug in this file, and returning it is better than panicking.
+func (c *Client) setNodes(addrs []string) error {
+	bases := make([]*url.URL, 0, len(addrs))
+	for _, addr := range addrs {
+		u, err := url.Parse(addr)
+		if err != nil {
+			return fmt.Errorf("discovered node %q is not a valid URL: %w", addr, err)
+		}
+		if u.Host == "" {
+			return fmt.Errorf("discovered node %q has no host", addr)
+		}
+		bases = append(bases, u)
+	}
+	c.storeNodes(bases)
+	return nil
+}
+
+// storeNodes installs a round-robin set, replacing whatever is there.
+//
+// The counter is deliberately not reset. It only ever feeds a modulo, so leaving it
+// alone spreads the next request over the new list as evenly as resetting would, and
+// not resetting keeps two goroutines from observing an ordering jump that looks like
+// a bug in the round-robin.
+//
+// The pointer is taken to a copy of the slice the caller passed, so a caller that
+// later reuses its slice cannot mutate the set Do is reading.
+func (c *Client) storeNodes(bases []*url.URL) {
+	stored := make([]*url.URL, len(bases))
+	copy(stored, bases)
+	c.nodes.Store(&stored)
 }

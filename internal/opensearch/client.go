@@ -36,7 +36,13 @@ type Metrics interface {
 // Requests are spread round-robin over the configured node URLs. A Client is safe
 // for concurrent use; Close releases idle connections.
 type Client struct {
-	bases []*url.URL
+	// nodes is the round-robin set. It is swapped wholesale by DiscoverNodes, so it
+	// is a pointer replaced atomically rather than a plain slice: Do reads it on
+	// every request from every handler goroutine, and a plain field would be a data
+	// race the moment discovery ran. A pointer to a slice rather than a slice of
+	// pointers keeps the swap to one word, so a request either sees the old list or
+	// the new one and never a half-built one.
+	nodes atomic.Pointer[[]*url.URL]
 	// next is atomic because a Client is shared by every request handler; a plain
 	// uint64 would be a data race under -race and a torn counter in practice.
 	next atomic.Uint64
@@ -78,8 +84,7 @@ func New(cfg config.OpenSearch, m Metrics) (*Client, error) {
 	base.ForceAttemptHTTP2 = true
 	base.MaxIdleConnsPerHost = 16
 
-	return &Client{
-		bases: prepared.bases,
+	client := &Client{
 		http: &http.Client{
 			Timeout:   time.Duration(prepared.cfg.Timeout),
 			Transport: base,
@@ -100,7 +105,9 @@ func New(cfg config.OpenSearch, m Metrics) (*Client, error) {
 		base:    base,
 		cfg:     prepared.cfg,
 		metrics: m,
-	}, nil
+	}
+	client.storeNodes(prepared.bases)
+	return client, nil
 }
 
 // Close releases idle connections. It does not abort requests in flight; a caller
@@ -116,11 +123,17 @@ func (c *Client) Close() error {
 // opensearch.max_response_size, so a caller never owns a stream and never has to
 // close anything.
 func (c *Client) Do(ctx context.Context, req Request) (*Response, error) {
+	// The list is loaded once per request: DiscoverNodes may replace it underneath
+	// us, and a load per use would let one request pick a base from the old list and
+	// the length from the new one. len(nodes) cannot be zero — both New and
+	// DiscoverNodes reject an empty list rather than allowing the modulo below to
+	// divide by zero.
+	nodes := *c.nodes.Load()
 	// Add returns 1 on the first call, so subtracting one makes the first request go
 	// to the first configured node instead of the second. The distribution is even
 	// either way; a first request that silently skips a node is a puzzle for the
 	// person reading the logs, not a feature.
-	base := c.bases[(c.next.Add(1)-1)%uint64(len(c.bases))]
+	base := nodes[(c.next.Add(1)-1)%uint64(len(nodes))]
 
 	var body io.Reader
 	if len(req.Body) > 0 {

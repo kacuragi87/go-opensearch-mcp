@@ -572,13 +572,35 @@ Built-in categories and their contents:
 ### Node list
 
 Working without a load balancer: `url` is the list of nodes of one cluster, and the client
-does round-robin itself and tracks live and dead nodes (`opensearch-go` behavior by default).
+spreads its own requests over that list round-robin. Every request goes to the next node in
+order; node selection takes one atomic snapshot, so a list swap never makes a request read a
+stale index.
 In env, comma-separated: `OPENSEARCH_URL=https://node1:9200,https://node2:9200`.
+
+**There is no failover in the core, and that is deliberate.** A request that fails at the chosen
+node returns its error to the caller; the next request simply moves to the next node. Nothing
+marks a node dead, nothing retries on another node, and nothing backs off. This is a known gap
+against `opensearch-go`, which tracks live and dead nodes by default, and it is recorded here
+rather than implied away:
+
+- The cost of not having it: a cluster with one dead node out of N loses ~1/N of requests until
+  an operator removes that node from `url`, or until discovery replaces the list.
+- Why it is not in stages 0–2: retry changes what an error *means*. §7 classifies errors by
+  cause, `upstream_requests_total` counts wire requests, and a retry multiplies the latter while
+  masking the former. Retrying belongs in one task with its own metrics label and its own tests,
+  not bolted onto `Do` alongside them.
+- Owner: a dedicated task after the metrics stage, where the retry attempt count can be a metric
+  from the start. Until it lands, this table's "no failover" is the contract.
+
+Discovery is a one-shot refresh, not a periodic one: `discover_nodes = true` learns the node list
+once, after the listener is up, and replaces the round-robin set. It does not re-poll, so a
+cluster that grows later is not seen until the process restarts.
 
 `discover_nodes` is an option, disabled by default: the client learns the full node list via
 `_nodes/http`. Enabling it implies permissions on that endpoint; on a 403 we do not fail, we
 keep working on the seeds and log a warning. When connecting to nodes directly, the TLS
-certificate must cover each node's hostname.
+certificate must cover each node's hostname — a discovered `publish_address` is trusted as-is,
+so a certificate that names only the seed hostname fails on every other node.
 
 ### Transports
 
@@ -780,7 +802,9 @@ implementation: all three reach into the domains and the tests.
 | `allow_write = false` by default | Mutating operations are enabled explicitly. Diverges from Python, where writes are allowed. |
 | Write protection: hiding the generic tool when `allow_write = false` **and** an explicit method allowlist on the call | In Python the filter does not protect against writes at all: the string `"GET, POST, ..."` contains `GET`. |
 | URL list with round-robin | Working without a load balancer. |
+| No failover between nodes in the core | A retry changes what an error means and multiplies `upstream_requests_total`; it lands as its own task with its own metric label. Until then a dead node costs its share of requests. |
 | `discover_nodes` disabled | Requires permissions on `_nodes/http`, often closed on managed clusters. |
+| Discovery is one-shot, after the listener is up | Spec §7 requires instant, network-free startup, so it cannot run before serving; re-polling is not in the core. |
 | Cluster version lazily and cached | In Python it is an extra `GET /` on every call. |
 | Version: do not filter `tools/list`, check on the call | `tools/list` stays deterministic and works when the cluster is unreachable. |
 | `max_response_size` = 10 MB by default, `0` disables | The Python code has no limit, the documentation claims 10 MB. The discrepancy is resolved in favor of the documentation. |
