@@ -898,6 +898,14 @@ two servers does not require reading the whole document.
 Stage 2 follows stage 1 because the metric collection points live in the client and in the
 hooks; there is nothing to instrument before that.
 
+**Stages 0–2 do not put the client in the binary.** They deliver the packages and their tests; the
+seam that constructs a client in `runServer`, passes it to the server, and starts node discovery
+after the listener is up is a separate task. Until it lands, `internal/opensearch` is imported by
+nothing but itself, `opensearch.discover_nodes` has no reader, and the stage 1 and 2 definitions of
+done are met by tests rather than by the running process. This is recorded so the gap is a decision
+with an owner instead of a surprise at stage 3, when the first tool handler needs a `*Client` and
+there is none to pass.
+
 ## 11. Left to the implementer's judgment
 
 - File layout inside a domain package and helper names.
