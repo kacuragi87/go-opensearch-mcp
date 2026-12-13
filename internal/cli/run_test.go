@@ -136,6 +136,38 @@ url = ["https://file-node:9200"]
 				}
 			},
 		},
+		{
+			// -debug is an alias for -log-level debug; the deleted flags_test.go
+			// pinned this, and without a case here a regression in the alias
+			// branch ships green.
+			name: "debug sets log level debug",
+			args: []string{"-debug"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.logLevel != "debug" {
+					t.Errorf("log_level = %q; want debug (-debug alias)", cfg.logLevel)
+				}
+			},
+		},
+		{
+			// An explicit -log-level wins over -debug regardless of argument
+			// order: changed answers "did the user spell this out?".
+			name: "explicit log-level wins over debug",
+			args: []string{"-debug", "-log-level", "warn"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.logLevel != "warn" {
+					t.Errorf("log_level = %q; want warn (explicit -log-level beats -debug)", cfg.logLevel)
+				}
+			},
+		},
+		{
+			name: "explicit log-level wins over debug (reversed order)",
+			args: []string{"-log-level", "warn", "-debug"},
+			want: func(t *testing.T, cfg configSnapshot) {
+				if cfg.logLevel != "warn" {
+					t.Errorf("log_level = %q; want warn (explicit -log-level beats -debug)", cfg.logLevel)
+				}
+			},
+		},
 	}
 
 	path := writeConfig(t, file)
@@ -217,6 +249,7 @@ func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
 		t.Fatalf("warnings = %v; want one naming OPENSEARCH_MODE", warnings)
 	}
 }
+
 // --- child-process tests (Task 8) ---
 
 var binPath string
@@ -227,23 +260,29 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	defer os.RemoveAll(dir)
 	binPath = filepath.Join(dir, "mcp-opensearch")
 	out, err := exec.Command("go", "build", "-o", binPath, "../../cmd/mcp-opensearch").CombinedOutput()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, string(out))
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	// os.Exit does not run defers, so the cleanup happens here explicitly after
+	// m.Run rather than in a defer that would never fire.
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
 }
 
 // runChild runs the binary with args, env and stdin; returns exit code,
-// stdout, stderr. Env is explicit (never os.Environ) so a developer machine's
-// OPENSEARCH_*/MCP_* exports cannot change the outcome.
+// stdout, stderr. The child's environment is the parent's minus every
+// OPENSEARCH_*/MCP_* variable, plus the test's explicit env: a developer
+// machine's exports must not change the outcome (spec Test strategy: "the child
+// gets an explicit env"), and a leaked OPENSEARCH_URL would let a test talk to a
+// real cluster.
 func runChild(t *testing.T, env map[string]string, stdin string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(binPath, args...)
-	cmd.Env = append(os.Environ(), envSlice(env)...)
+	cmd.Env = append(hermeticEnv(), envSlice(env)...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
@@ -259,6 +298,20 @@ func runChild(t *testing.T, env map[string]string, stdin string, args ...string)
 		}
 	}
 	return code, stdout.String(), stderr.String()
+}
+
+// hermeticEnv returns the parent environment with every config-prefix variable
+// removed, so a test's outcome does not depend on the machine.
+func hermeticEnv() []string {
+	out := make([]string, 0, len(os.Environ()))
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "OPENSEARCH_") || strings.HasPrefix(name, "MCP_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
 }
 
 func envSlice(m map[string]string) []string {
@@ -380,8 +433,8 @@ func TestLogLevelErrorSilencesWarnings(t *testing.T) {
 
 func TestClientConstructionFailure(t *testing.T) {
 	code, out, errOut := runChild(t, map[string]string{
-		"OPENSEARCH_URL":           "https://localhost:9200",
-		"OPENSEARCH_CA_CERT_PATH":  filepath.Join(t.TempDir(), "missing.pem"),
+		"OPENSEARCH_URL":          "https://localhost:9200",
+		"OPENSEARCH_CA_CERT_PATH": filepath.Join(t.TempDir(), "missing.pem"),
 	}, "")
 	if code != 1 {
 		t.Errorf("exit code = %d; want 1 (runtime failure)", code)
@@ -474,7 +527,7 @@ func TestFlagSurface(t *testing.T) {
 // but the key stays accepted and the server starts.
 func TestLegacyKeyAcceptedServerStarts(t *testing.T) {
 	code, out, _ := runChild(t, map[string]string{
-		"OPENSEARCH_URL":           closedPortURL(t),
+		"OPENSEARCH_URL":            closedPortURL(t),
 		"OPENSEARCH_DISCOVER_NODES": "true",
 	}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
 	if code != 0 {
@@ -500,7 +553,7 @@ func TestShutdownBySignalExitsZero(t *testing.T) {
 	}
 
 	cmd := exec.Command(binPath, "-transport", "http", "-host", "127.0.0.1", "-port", port)
-	cmd.Env = append(os.Environ(), "OPENSEARCH_URL="+closedPortURL(t))
+	cmd.Env = append(hermeticEnv(), "OPENSEARCH_URL="+closedPortURL(t))
 	cmd.Stdin = strings.NewReader("")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -508,17 +561,25 @@ func TestShutdownBySignalExitsZero(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
-	// Wait for readiness, then signal.
+	// Wait for readiness, then signal. The loop must record whether readiness
+	// was ever reached: signalling a server that never became ready would let
+	// the test pass on the shutdown path alone, without proving the server
+	// served.
+	ready := false
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		resp, err := http.Get("http://" + addr + "/health/readiness")
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
+				ready = true
 				break
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatalf("server never became ready:\n%s", stderr.String())
 	}
 
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -531,5 +592,21 @@ func TestShutdownBySignalExitsZero(t *testing.T) {
 		} else {
 			t.Fatalf("wait: %v", err)
 		}
+	}
+}
+
+// TestHelpPrintsUsageAndExitsZero pins spec Decision 7: usage output is plain,
+// flag.PrintDefaults format, on stdout, exit 0. The legacy flags must not leak
+// into it (they are registered but hidden by output ownership).
+func TestHelpPrintsUsageAndExitsZero(t *testing.T) {
+	code, out, _ := runChild(t, nil, "", "-h")
+	if code != 0 {
+		t.Errorf("exit code = %d; want 0", code)
+	}
+	if !strings.Contains(out, "-transport") {
+		t.Errorf("usage does not name -transport:\n%s", out)
+	}
+	if strings.Contains(out, "mode") {
+		t.Errorf("usage leaks the legacy mode flag:\n%s", out)
 	}
 }

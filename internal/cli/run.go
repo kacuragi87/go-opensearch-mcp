@@ -8,6 +8,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -33,6 +34,15 @@ func Run(ctx context.Context, args []string) int {
 	registerFlags(fs)
 
 	if err := fs.Parse(args); err != nil {
+		// -h/-help is not an error: the flag package signals it as ErrHelp, and
+		// the user asked for the usage text. Print it plainly on stdout and exit
+		// 0 (spec Decision 7). The flag set's output was discarded at
+		// construction, so point it at stdout for this one call.
+		if errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintln(os.Stdout, "Usage: mcp-opensearch [flags]")
+			printUsage(fs)
+			return 0
+		}
 		fmt.Fprintf(os.Stderr, "mcp-opensearch: %v\n", err)
 		return 2
 	}
@@ -144,6 +154,31 @@ func changedFlags(fs *flag.FlagSet) map[string]bool {
 	m := make(map[string]bool)
 	fs.Visit(func(f *flag.Flag) { m[f.Name] = true })
 	return m
+}
+
+// hiddenFlags are the legacy settings accepted but not ported. They stay
+// registered so a copied manifest parses, but they must not appear in the usage
+// text: a user reading -h should see the flags this server actually honours.
+var hiddenFlags = map[string]bool{"mode": true, "profile": true}
+
+// printUsage writes the flag surface in flag.PrintDefaults format, skipping the
+// hidden legacy flags. PrintDefaults walks every registered flag, so the hidden
+// ones are filtered here rather than left to a name trick that does not exist.
+func printUsage(fs *flag.FlagSet) {
+	fs.VisitAll(func(f *flag.Flag) {
+		if hiddenFlags[f.Name] {
+			return
+		}
+		fmt.Fprintf(os.Stdout, "  -%s", f.Name)
+		name, usage := flag.UnquoteUsage(f)
+		if name != "" {
+			fmt.Fprintf(os.Stdout, " %s", name)
+		}
+		if usage != "" {
+			fmt.Fprintf(os.Stdout, "\n    \t%s", usage)
+		}
+		fmt.Fprintln(os.Stdout)
+	})
 }
 
 // loadConfig resolves the three configuration sources in precedence order —

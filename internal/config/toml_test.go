@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -53,9 +54,6 @@ func TestLoadFullFile(t *testing.T) {
 	if got := cfg.Tools.Overrides["ListIndexTool"].Args["index"]; got != "Index name or pattern" {
 		t.Errorf("ListIndexTool args.index = %q", got)
 	}
-	if cfg.Metrics.ListenAddr != "127.0.0.1:9090" {
-		t.Errorf("listen_addr = %q", cfg.Metrics.ListenAddr)
-	}
 	if !equalSlices(cfg.Tools.DisabledTools, []string{"GetSegmentsTool"}) {
 		t.Errorf("disabled_tools = %v", cfg.Tools.DisabledTools)
 	}
@@ -75,7 +73,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 	}
 
 	specKeys := []string{
-		"transport", "host", "port", "log_level", "log_format", "listen_addr",
+		"transport", "host", "port", "log_level", "log_format",
 		"url", "discover_nodes", "username", "password", "no_auth", "ssl_verify",
 		"ca_cert_path", "timeout",
 		"enabled_categories", "disabled_categories", "disabled_tools",
@@ -118,6 +116,37 @@ func TestLoadEmptyPathGivesDefaults(t *testing.T) {
 	}
 	if cfg.Tools.AllowWrite {
 		t.Error("allow_write must default to false")
+	}
+}
+
+// TestLoadPartialFileKeepsDefaults pins the documented workflow: "a config file
+// only lists what differs from a working server". A file with just [opensearch]
+// url must still yield Defaults() for every other field — transport stdio,
+// ssl_verify true, timeout 30s. Without this, a partial file silently zeroes
+// the defaults (ssl_verify false disables TLS verification with no error).
+func TestLoadPartialFileKeepsDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.toml")
+	if err := os.WriteFile(path, []byte("[opensearch]\nurl = [\"https://node1:9200\"]\n"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Server.Transport != "stdio" {
+		t.Errorf("transport = %q; want stdio (default survives a partial file)", cfg.Server.Transport)
+	}
+	if cfg.Server.Host != "127.0.0.1" || cfg.Server.Port != 9900 {
+		t.Errorf("server = %+v; want the defaults", cfg.Server)
+	}
+	if cfg.OpenSearch.SSLVerify != true {
+		t.Error("ssl_verify must stay true (default); a partial file must not disable TLS verification")
+	}
+	if cfg.OpenSearch.Timeout != 30*time.Second {
+		t.Errorf("timeout = %v; want 30s (default)", cfg.OpenSearch.Timeout)
+	}
+	if len(cfg.OpenSearch.URL) != 1 || cfg.OpenSearch.URL[0] != "https://node1:9200" {
+		t.Errorf("url = %v; want the file's value", cfg.OpenSearch.URL)
 	}
 }
 

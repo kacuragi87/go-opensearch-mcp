@@ -10,7 +10,6 @@ import (
 // instead of re-deriving settings from flags and env on its own.
 type Config struct {
 	Server     Server        `toml:"server"`
-	Metrics    Metrics       `toml:"metrics"`
 	OpenSearch client.Config `toml:"opensearch"`
 	Tools      tools.Config  `toml:"tools"`
 }
@@ -24,10 +23,4 @@ type Server struct {
 	Port      int    `toml:"port"`
 	LogLevel  string `toml:"log_level"`
 	LogFormat string `toml:"log_format"`
-}
-
-// Metrics exists so the optional Prometheus endpoint is configured in the same
-// place as everything else; an empty ListenAddr keeps metrics in memory only.
-type Metrics struct {
-	ListenAddr string `toml:"listen_addr"`
 }

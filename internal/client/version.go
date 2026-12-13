@@ -233,4 +233,3 @@ func (c *Client) ResolveIndex(ctx context.Context, pattern string) ([]string, er
 	}
 	return names, nil
 }
-

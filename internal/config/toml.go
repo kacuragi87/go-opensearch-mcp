@@ -1,15 +1,11 @@
 package config
 
 import (
-	"bytes"
-	"fmt"
-	"os"
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tomlutil"
-	"github.com/pelletier/go-toml/v2"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
 // Defaults exists so that a config file only lists what differs from a working
@@ -38,10 +34,12 @@ func Defaults() Config {
 // ignored `opensearsh:` typo is the worst failure mode a config layer has: the
 // server starts and behaves as if the user had configured nothing.
 //
-// The [opensearch] block decodes through a shadow struct whose Timeout is a
-// tomlutil.Duration: client.Config.Timeout is a plain time.Duration, and
+// The decode seeds a shadow struct from Defaults() and decodes over it, so a
+// file that lists only what differs keeps every default it does not mention —
+// the documented workflow. The [opensearch] block's Timeout is a
+// tomlutil.Duration because client.Config.Timeout is a plain time.Duration and
 // go-toml cannot decode `timeout = "45s"` into one ("cannot decode TOML string
-// into struct field"). The shadow decode keeps the file spelling working without
+// into struct field"); the shadow keeps the file spelling working without
 // changing a field type another package owns.
 func Load(path string) (Config, error) {
 	cfg := Defaults()
@@ -49,23 +47,27 @@ func Load(path string) (Config, error) {
 		return cfg, nil
 	}
 
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, err)
+	// Seed the shadow from the defaults so an absent key keeps its default
+	// instead of being zeroed by the decode.
+	shadow := configShadow{
+		Server: cfg.Server,
+		OpenSearch: openSearchShadow{
+			URL:           cfg.OpenSearch.URL,
+			DiscoverNodes: cfg.OpenSearch.DiscoverNodes,
+			Username:      cfg.OpenSearch.Username,
+			Password:      cfg.OpenSearch.Password,
+			NoAuth:        cfg.OpenSearch.NoAuth,
+			SSLVerify:     cfg.OpenSearch.SSLVerify,
+			CACertPath:    cfg.OpenSearch.CACertPath,
+			Timeout:       tomlutil.Duration(cfg.OpenSearch.Timeout),
+		},
+		Tools: cfg.Tools,
 	}
-
-	var shadow struct {
-		Server     Server           `toml:"server"`
-		Metrics    Metrics          `toml:"metrics"`
-		OpenSearch openSearchShadow `toml:"opensearch"`
-		Tools      tools.Config     `toml:"tools"`
-	}
-	if err := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields().Decode(&shadow); err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, tomlutil.NameUnknownKeys(err))
+	if err := tomlutil.Decode(path, &shadow); err != nil {
+		return cfg, err
 	}
 
 	cfg.Server = shadow.Server
-	cfg.Metrics = shadow.Metrics
 	cfg.Tools = shadow.Tools
 	cfg.OpenSearch = client.Config{
 		URL:           shadow.OpenSearch.URL,
@@ -78,6 +80,14 @@ func Load(path string) (Config, error) {
 		Timeout:       time.Duration(shadow.OpenSearch.Timeout),
 	}
 	return cfg, nil
+}
+
+// configShadow is the decode target: Defaults()-shaped, with the [opensearch]
+// block's Timeout as a tomlutil.Duration.
+type configShadow struct {
+	Server     Server           `toml:"server"`
+	OpenSearch openSearchShadow `toml:"opensearch"`
+	Tools      tools.Config     `toml:"tools"`
 }
 
 // openSearchShadow mirrors client.Config with a tomlutil.Duration Timeout so a

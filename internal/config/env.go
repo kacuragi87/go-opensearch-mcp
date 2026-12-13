@@ -227,10 +227,6 @@ func envBindings() []envBinding {
 			c.Server.LogFormat = raw
 			return nil
 		}},
-		{key: "MCP_METRICS_LISTEN_ADDR", apply: func(c *Config, raw string) error {
-			c.Metrics.ListenAddr = raw
-			return nil
-		}},
 
 		// Keys of features that are out of scope: configs copied from the Python
 		// server keep starting, but do not pretend these settings work. The
@@ -252,6 +248,10 @@ func envBindings() []envBinding {
 		// switch has nothing to configure. Silence here would leave a migrated
 		// manifest believing its write restrictions still apply.
 		{key: "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", remove: true},
+		// Metrics are served on the main listener (spec Decision 1); there is no
+		// separate listen address. An operator who sets this gets a warning, not
+		// a silent no-op that looks like a broken scrape target.
+		{key: "MCP_METRICS_LISTEN_ADDR", remove: true},
 	}
 }
 

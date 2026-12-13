@@ -111,3 +111,47 @@ func (*testErr) Error() string { return "boom" }
 
 // compile-time check that Hooks returns the mcp-go hooks type.
 var _ *mcpgo.Hooks = Hooks()
+
+// TestHookLabelValuesAreSanitised pins the injection guard: a clientInfo.name
+// or error text containing a quote or newline must not forge labels or break
+// the exposition. The counter name and label shape are unchanged; only the
+// value is sanitised.
+func TestHookLabelValuesAreSanitised(t *testing.T) {
+	resetSet()
+	h := Hooks()
+	ctx := context.Background()
+
+	// A clientInfo.name with a quote and a comma: the classic label-forging
+	// payload. It must not produce a second label or break the line.
+	req := &mcp.InitializeRequest{}
+	req.Params.ClientInfo.Name = `x",y="z`
+	req.Params.ClientInfo.Version = `1.0"newline
+injected`
+	h.OnAfterInitialize[0](ctx, nil, req, nil)
+
+	// An error with a newline: fmt errors from upstream responses can carry one.
+	h.OnError[0](ctx, nil, mcp.MethodToolsCall, nil, errWithNewline)
+
+	body := bodyOf(t, Handler())
+	// The forged label must not appear: no y="z label, no raw newline inside a
+	// value. The sanitised form replaces the bad characters with _.
+	if strings.Contains(body, `y="z"`) {
+		t.Errorf("body forges a label from clientInfo.name:\n%s", body)
+	}
+	if strings.Contains(body, "injected\n") {
+		t.Errorf("body injects a newline into a label value:\n%s", body)
+	}
+	// The counter still exists under its real name.
+	if !strings.Contains(body, "mcp_opensearch_initialize_total") {
+		t.Errorf("body lost the initialize counter:\n%s", body)
+	}
+	if !strings.Contains(body, "mcp_opensearch_error_total") {
+		t.Errorf("body lost the error counter:\n%s", body)
+	}
+}
+
+var errWithNewline = &newlineErr{}
+
+type newlineErr struct{}
+
+func (*newlineErr) Error() string { return "boom\ninjected: fake_metric 1" }

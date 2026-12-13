@@ -30,7 +30,6 @@ func TestApplyEnvOverridesScalars(t *testing.T) {
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE": "true",
 		"MCP_TRANSPORT":                   "http",
 		"MCP_PORT":                        "9999",
-		"MCP_METRICS_LISTEN_ADDR":         "127.0.0.1:9091",
 	}))
 
 	if want := []string{"https://a:9200", "https://b:9200"}; !equalSlices(cfg.OpenSearch.URL, want) {
@@ -47,9 +46,6 @@ func TestApplyEnvOverridesScalars(t *testing.T) {
 	}
 	if cfg.Server.Transport != "http" || cfg.Server.Port != 9999 {
 		t.Errorf("server = %+v", cfg.Server)
-	}
-	if cfg.Metrics.ListenAddr != "127.0.0.1:9091" {
-		t.Errorf("listen_addr = %q", cfg.Metrics.ListenAddr)
 	}
 }
 
@@ -250,28 +246,27 @@ func TestApplyEnvMalformedToolCategoriesStillFails(t *testing.T) {
 // struct and swapping them breaks mTLS without failing any other test.
 func TestEnvBindingsTargetFields(t *testing.T) {
 	all := map[string]string{
-		"OPENSEARCH_URL":                   "https://a:9200,https://b:9200",
-		"OPENSEARCH_USERNAME":              "admin",
-		"OPENSEARCH_PASSWORD":              "s3cret",
-		"OPENSEARCH_NO_AUTH":               "true",
-		"OPENSEARCH_SSL_VERIFY":            "false",
-		"OPENSEARCH_CA_CERT_PATH":          "/ca.crt",
-		"OPENSEARCH_TIMEOUT": "11s",
-		"OPENSEARCH_SETTINGS_ALLOW_WRITE":  "true",
-		"OPENSEARCH_ENABLED_TOOLS":         "ListIndexTool",
-		"OPENSEARCH_DISABLED_TOOLS":        "DeleteIndexTool",
-		"OPENSEARCH_ENABLED_TOOLS_REGEX":   "^Get",
-		"OPENSEARCH_DISABLED_TOOLS_REGEX":  "^Delete",
-		"OPENSEARCH_ENABLED_CATEGORIES":    "core_tools",
-		"OPENSEARCH_DISABLED_CATEGORIES":   "monitoring",
-		"OPENSEARCH_TOOL_CATEGORIES":       `{"finops":["GetAllocationTool"]}`,
-		"OPENSEARCH_DISCOVER_NODES": "true",
-		"MCP_TRANSPORT":                    "http",
-		"MCP_HOST":                         "0.0.0.0",
-		"MCP_PORT":                         "1234",
-		"MCP_LOG_LEVEL":                    "warn",
-		"MCP_LOG_FORMAT":                   "json",
-		"MCP_METRICS_LISTEN_ADDR":          "127.0.0.1:9095",
+		"OPENSEARCH_URL":                  "https://a:9200,https://b:9200",
+		"OPENSEARCH_USERNAME":             "admin",
+		"OPENSEARCH_PASSWORD":             "s3cret",
+		"OPENSEARCH_NO_AUTH":              "true",
+		"OPENSEARCH_SSL_VERIFY":           "false",
+		"OPENSEARCH_CA_CERT_PATH":         "/ca.crt",
+		"OPENSEARCH_TIMEOUT":              "11s",
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE": "true",
+		"OPENSEARCH_ENABLED_TOOLS":        "ListIndexTool",
+		"OPENSEARCH_DISABLED_TOOLS":       "DeleteIndexTool",
+		"OPENSEARCH_ENABLED_TOOLS_REGEX":  "^Get",
+		"OPENSEARCH_DISABLED_TOOLS_REGEX": "^Delete",
+		"OPENSEARCH_ENABLED_CATEGORIES":   "core_tools",
+		"OPENSEARCH_DISABLED_CATEGORIES":  "monitoring",
+		"OPENSEARCH_TOOL_CATEGORIES":      `{"finops":["GetAllocationTool"]}`,
+		"OPENSEARCH_DISCOVER_NODES":       "true",
+		"MCP_TRANSPORT":                   "http",
+		"MCP_HOST":                        "0.0.0.0",
+		"MCP_PORT":                        "1234",
+		"MCP_LOG_LEVEL":                   "warn",
+		"MCP_LOG_FORMAT":                  "json",
 	}
 
 	cfg := Defaults()
@@ -303,7 +298,6 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"port", cfg.Server.Port, 1234},
 		{"log_level", cfg.Server.LogLevel, "warn"},
 		{"log_format", cfg.Server.LogFormat, "json"},
-		{"metrics listen_addr", cfg.Metrics.ListenAddr, "127.0.0.1:9095"},
 	}
 	for _, c := range checks {
 		if !reflect.DeepEqual(c.got, c.want) {

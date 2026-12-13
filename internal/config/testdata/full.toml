@@ -5,9 +5,6 @@ port       = 9901
 log_level  = "debug"
 log_format = "json"
 
-[metrics]
-listen_addr = "127.0.0.1:9090"
-
 [opensearch]
 url                   = ["https://node1:9200", "https://node2:9200"]
 discover_nodes        = true

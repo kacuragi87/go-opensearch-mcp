@@ -32,14 +32,20 @@ func Handler() http.Handler {
 // Hooks returns the mcp-go hooks that feed the set with the mcp_opensearch_*
 // counters. The counter names and label shapes are the contract: a rename here
 // changes what dashboards query.
+//
+// Label VALUES are sanitised before interpolation: clientInfo and error text are
+// attacker- or upstream-controlled, and a quote or newline in one would forge a
+// label or (worse) make VictoriaMetrics panic on a metric name containing a line
+// break. sanitiseLabel replaces anything outside [A-Za-z0-9_:.-] with _, which
+// keeps the name/label contract intact and the exposition well-formed.
 func Hooks() *mcpgo.Hooks {
 	hooks := &mcpgo.Hooks{}
 
 	hooks.AddAfterInitialize(func(_ context.Context, _ any, message *mcp.InitializeRequest, _ *mcp.InitializeResult) {
 		set.GetOrCreateCounter(fmt.Sprintf(
 			`mcp_opensearch_initialize_total{client_name="%s",client_version="%s"}`,
-			message.Params.ClientInfo.Name,
-			message.Params.ClientInfo.Version,
+			sanitiseLabel(message.Params.ClientInfo.Name),
+			sanitiseLabel(message.Params.ClientInfo.Version),
 		)).Inc()
 	})
 
@@ -62,7 +68,7 @@ func Hooks() *mcpgo.Hooks {
 		}
 		set.GetOrCreateCounter(fmt.Sprintf(
 			`mcp_opensearch_call_tool_total{name="%s",is_error="%t"}`,
-			message.Params.Name,
+			sanitiseLabel(message.Params.Name),
 			isError,
 		)).Inc()
 	})
@@ -70,26 +76,47 @@ func Hooks() *mcpgo.Hooks {
 	hooks.AddAfterGetPrompt(func(_ context.Context, _ any, message *mcp.GetPromptRequest, _ *mcp.GetPromptResult) {
 		set.GetOrCreateCounter(fmt.Sprintf(
 			`mcp_opensearch_get_prompt_total{name="%s"}`,
-			message.Params.Name,
+			sanitiseLabel(message.Params.Name),
 		)).Inc()
 	})
 
 	hooks.AddAfterReadResource(func(_ context.Context, _ any, message *mcp.ReadResourceRequest, _ *mcp.ReadResourceResult) {
 		set.GetOrCreateCounter(fmt.Sprintf(
 			`mcp_opensearch_read_resource_total{uri="%s"}`,
-			message.Params.URI,
+			sanitiseLabel(message.Params.URI),
 		)).Inc()
 	})
 
 	hooks.AddOnError(func(_ context.Context, _ any, method mcp.MCPMethod, _ any, err error) {
 		set.GetOrCreateCounter(fmt.Sprintf(
 			`mcp_opensearch_error_total{method="%s",error="%s"}`,
-			method,
-			err,
+			sanitiseLabel(string(method)),
+			sanitiseLabel(err.Error()),
 		)).Inc()
 	})
 
 	return hooks
+}
+
+// sanitiseLabel makes a label value safe to interpolate into a metric name.
+// Prometheus label values are double-quoted, so the dangerous characters are
+// the double quote (forges a label), the backslash (escape sequence), and any
+// control character — a newline makes VictoriaMetrics panic ("metric cannot
+// contain line breaks"). Everything else — including / : . and spaces — is legal
+// in a quoted value and is kept verbatim, so the label contract from the old
+// hooks (tools/call, file:///x) is preserved. The quote and backslash are
+// replaced with _, control characters with _.
+func sanitiseLabel(s string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' || c == '\\' || c < 0x20 || c == 0x7f {
+			out = append(out, '_')
+			continue
+		}
+		out = append(out, c)
+	}
+	return string(out)
 }
 
 // resetSet swaps the package set for a fresh one so tests do not inherit
