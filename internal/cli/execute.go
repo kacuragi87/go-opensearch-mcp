@@ -28,6 +28,7 @@ func (e *ExitError) Error() string {
 	if e.Err == nil {
 		return fmt.Sprintf("exit status %d", e.Code)
 	}
+
 	return e.Err.Error()
 }
 
@@ -69,7 +70,7 @@ func isTerminalWriter(w io.Writer) bool {
 // Run is the whole of main: build the tree, execute it, map the error to an
 // exit code.
 func Run(ctx context.Context, args []string) int {
-	return exitCodeOf(Execute(ctx, NewRootCommand(Deps{}), args))
+	return exitCodeOf(Execute(ctx, NewRootCommand(args))
 }
 
 // exitCodeOf is the single place that decides what a returned error means for
@@ -78,9 +79,11 @@ func exitCodeOf(err error) int {
 	if err == nil {
 		return 0
 	}
+
 	var exit *ExitError
 	if errors.As(err, &exit) {
 		return exit.Code
 	}
+
 	return 1
 }

@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/url"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 )
@@ -38,7 +38,7 @@ func toolListIndex() mcp.Tool {
 // Fanout: one cluster request per call, two on the 403 fallback path; the
 // version probe adds one request on the first call of the process only
 // (the client caches it).
-func toolListIndexHandler(ctx context.Context, o opensearch.OpenSearch, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func toolListIndexHandler(ctx context.Context, o client.OpenSearch, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if o == nil {
 		return mcp.NewToolResultError("no cluster client"), nil
 	}
@@ -46,7 +46,7 @@ func toolListIndexHandler(ctx context.Context, o opensearch.OpenSearch, tcr mcp.
 	// Version gate: min_version "1.0.0" from the Python TOOL_REGISTRY entry.
 	// CheckVersion is fail-open; the call site exists so a later tool with a
 	// real min_version has the pattern.
-	if err := o.CheckVersion(ctx, opensearch.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
+	if err := o.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
@@ -70,7 +70,7 @@ func toolListIndexHandler(ctx context.Context, o opensearch.OpenSearch, tcr mcp.
 		return mcp.NewToolResultText("Indices:\n" + namesJSON), nil
 
 	case index != "":
-		resp, err := deps.Client.Do(ctx, opensearch.Request{
+		resp, err := deps.Client.Do(ctx, client.Request{
 			Method: http.MethodGet,
 			Path:   "/" + index,
 		})
@@ -93,7 +93,7 @@ func toolListIndexHandler(ctx context.Context, o opensearch.OpenSearch, tcr mcp.
 }
 
 // registerToolListIndex wires the tool into the server.
-func registerToolListIndex(s *server.MCPServer, o opensearch.OpenSearch) {
+func registerToolListIndex(s *server.MCPServer, o client.OpenSearch) {
 	s.AddTool(toolListIndex(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolListIndexHandler(ctx, o, tcr)
 	})
@@ -106,8 +106,8 @@ func registerToolListIndex(s *server.MCPServer, o opensearch.OpenSearch) {
 // The 403 is recognized by the status on the client's typed error, not by
 // its message text. The body returned is the JSON array the output paths
 // format; isFallback tells the caller to append the note.
-func listIndices(ctx context.Context, client *opensearch.Client, index string) ([]byte, bool, error) {
-	req := opensearch.Request{
+func listIndices(ctx context.Context, client *client.Client, index string) ([]byte, bool, error) {
+	req := client.Request{
 		Method: http.MethodGet,
 		Path:   "/_cat/indices",
 		Params: url.Values{"format": []string{"json"}},
@@ -120,7 +120,7 @@ func listIndices(ctx context.Context, client *opensearch.Client, index string) (
 		return resp.Body, false, nil
 	}
 
-	var typed *opensearch.Error
+	var typed *client.Error
 	if !(errors.As(err, &typed) && typed != nil && typed.Status == http.StatusForbidden) {
 		return nil, false, err
 	}
@@ -129,7 +129,7 @@ func listIndices(ctx context.Context, client *opensearch.Client, index string) (
 	if pattern == "" {
 		pattern = "*"
 	}
-	resolveResp, err := client.Do(ctx, opensearch.Request{
+	resolveResp, err := client.Do(ctx, client.Request{
 		Method: http.MethodGet,
 		Path:   "/_resolve/index/" + pattern,
 	})

@@ -1,4 +1,4 @@
-package opensearch
+package client
 
 import (
 	"context"

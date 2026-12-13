@@ -43,31 +43,6 @@ func Run(ctx context.Context, deps Deps) error {
 	}
 }
 
-// startDiscovery runs node discovery once at startup, and only when the operator
-// turned it on and a client exists to run it through.
-//
-// It has no return value because discovery is best-effort by design: the
-// configured seeds keep working when the cluster is unreachable or
-// _nodes/http is not permitted, so a failure must not fail startup. The failure
-// is a log line through deps.Log — never a global logger, which would bypass
-// --log-level and --log-format — and a nil Log means the line is dropped rather
-// than a panic.
-func startDiscovery(ctx context.Context, deps Deps) {
-	if deps.Client == nil || !deps.Config.OpenSearch.DiscoverNodes {
-		return
-	}
-	nodes, err := deps.Client.DiscoverNodes(ctx)
-	if err != nil {
-		if deps.Log != nil {
-			deps.Log.Warn("node discovery failed", "error", err)
-		}
-		return
-	}
-	if deps.Log != nil {
-		deps.Log.Info("node discovery", "nodes", nodes)
-	}
-}
-
 // runStdio serves the protocol on the process's own streams. Listen is used
 // instead of ServeStdio because the latter takes no context and no streams — it
 // hardcodes os.Stdin/os.Stdout and installs its own SIGINT/SIGTERM handler that
@@ -86,11 +61,6 @@ func runStdio(ctx context.Context, s *mcpgo.MCPServer, health *Health, deps Deps
 	// (which only happens at EOF). Nothing can probe a readiness endpoint in this
 	// mode anyway; the flag exists so both transports report the same shape.
 	health.SetReady(true)
-
-	// Discovery runs after ready and before the first read: the seeds keep the
-	// session usable if it fails, and a cancelled ctx makes it bail out without
-	// delaying shutdown.
-	startDiscovery(ctx, deps)
 
 	err := mcpgo.NewStdioServer(s).Listen(ctx, in, out)
 	// Listen reports cancellation as an error, but a cancelled context is how
@@ -150,11 +120,6 @@ func runHTTP(ctx context.Context, s *mcpgo.MCPServer, health *Health, deps Deps)
 	go func() { serveErr <- srv.Serve(ln) }()
 
 	health.SetReady(true)
-
-	// The listener is already serving, so a slow or failing discovery does not
-	// delay the first request; it only decides which node list the client uses
-	// for the requests that follow.
-	startDiscovery(ctx, deps)
 
 	select {
 	case <-ctx.Done():

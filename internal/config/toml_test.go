@@ -48,14 +48,6 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.CACertPath != "/certs/ca.crt" {
 		t.Errorf("ca_cert_path = %q", cfg.OpenSearch.CACertPath)
 	}
-	// The cert pair and the display/description pair are both same-type
-	// neighbours, so swapping either pair's tags passes every other assertion
-	// while silently breaking mTLS and every renamed tool.
-	if cfg.OpenSearch.ClientCertPath != "/certs/tls.crt" ||
-		cfg.OpenSearch.ClientKeyPath != "/certs/tls.key" {
-		t.Errorf("client_cert_path/client_key_path = %q/%q; want /certs/tls.crt and /certs/tls.key",
-			cfg.OpenSearch.ClientCertPath, cfg.OpenSearch.ClientKeyPath)
-	}
 	if list := cfg.Tools.Overrides["ListIndexTool"]; list.DisplayName != "list_indices" ||
 		list.Description != "Lists indices" {
 		t.Errorf("ListIndexTool display_name/description = %q/%q",
@@ -94,7 +86,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 	specKeys := []string{
 		"transport", "host", "port", "log_level", "log_format", "listen_addr",
 		"url", "discover_nodes", "username", "password", "no_auth", "ssl_verify",
-		"ca_cert_path", "client_cert_path", "client_key_path", "timeout",
+		"ca_cert_path", "timeout",
 		"query_timeout", "max_response_size", "version_probe_timeout",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",

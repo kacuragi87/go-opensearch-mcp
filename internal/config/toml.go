@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -22,11 +23,11 @@ func Defaults() Config {
 			LogLevel:  "info",
 			LogFormat: "text",
 		},
-		OpenSearch: OpenSearch{
+		OpenSearch: client.Config{
 			SSLVerify:           true,
-			Timeout:             Duration(30 * time.Second),
-			QueryTimeout:        Duration(10 * time.Second),
-			VersionProbeTimeout: Duration(5 * time.Second),
+			Timeout:             30 * time.Second,
+			QueryTimeout:        10 * time.Second,
+			VersionProbeTimeout: 5 * time.Second,
 			MaxResponseSize:     10 * 1024 * 1024,
 		},
 		Tools: Tools{AllowWrite: false},
@@ -50,11 +51,10 @@ func Load(path string) (Config, error) {
 	}
 	defer f.Close()
 
-	dec := toml.NewDecoder(f)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
+	if err = toml.NewDecoder(f).DisallowUnknownFields().Decode(&cfg); err != nil {
 		return cfg, fmt.Errorf("parse config %s: %w", path, nameUnknownKeys(err))
 	}
+
 	return cfg, nil
 }
 

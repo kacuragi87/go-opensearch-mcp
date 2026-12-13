@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
 )
 
 func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
@@ -220,12 +220,12 @@ func closedPortURL(t *testing.T) string {
 // unreachableClient builds a client whose only node is a closed port and whose
 // timeout is far below the 30s default, so discovery fails at the dial instead
 // of waiting.
-func unreachableClient(t *testing.T) *opensearch.Client {
+func unreachableClient(t *testing.T) *client.Client {
 	t.Helper()
 	cfg := config.Defaults().OpenSearch
 	cfg.URL = []string{closedPortURL(t)}
 	cfg.Timeout = config.Duration(200 * time.Millisecond)
-	c, err := opensearch.New(cfg, nil)
+	c, err := client.New(cfg, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -282,7 +282,7 @@ func TestStartDiscoverySuccessLogsNodeList(t *testing.T) {
 	osCfg := config.Defaults().OpenSearch
 	osCfg.URL = []string{srv.URL}
 	osCfg.Timeout = config.Duration(5 * time.Second)
-	client, err := opensearch.New(osCfg, nil)
+	client, err := client.New(osCfg, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

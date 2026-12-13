@@ -1,0 +1,177 @@
+// Package client is a thin seam over the official OpenSearch SDK
+// (github.com/opensearch-project/opensearch-go/v4). There is no client of our
+// own and no request type of our own: every cluster call goes through an SDK
+// method (client.Cat.Indices, client.Indices.Get, ...). The package only does
+// two things: turn Config into the SDK's config and offer domain wrappers such
+// as ListIndices on top.
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	opensearch "github.com/opensearch-project/opensearch-go/v4"
+	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
+)
+
+// Client wraps the SDK client behind the package's own Config and the
+// typed-error contract; callers get SDK responses from the domain methods.
+type Client struct {
+	api *opensearchapi.Client
+}
+
+// Config describes the cluster connection: where to connect, how to
+// authenticate, how to verify TLS, and which timeouts bound a single call.
+// Timeouts are per request, not per server, because an MCP tool call must fail
+// before the client gives up.
+type Config struct {
+	URL []string `toml:"url"`
+	// DiscoverNodes is not yet wired: the SDK's discovery cannot change
+	// routing without a Router, so keeping it pinned off is the only
+	// behaviour that matches the one-request-per-call fanout contract.
+	DiscoverNodes bool          `toml:"discover_nodes"`
+	Username      string        `toml:"username"`
+	Password      string        `toml:"password"`
+	NoAuth        bool          `toml:"no_auth"`
+	SSLVerify     bool          `toml:"ssl_verify"`
+	CACertPath    string        `toml:"ca_cert_path"`
+	Timeout       time.Duration `toml:"timeout"`
+}
+
+// New builds the SDK client from cfg.
+//
+// Auth: Username and Password are handed to the SDK as-is, and suppressed
+// entirely when NoAuth is set — the SDK has no no_auth mode and would send an
+// Authorization header on its own.
+//
+// TLS: ssl_verify and ca_cert_path map onto the SDK's own InsecureSkipVerify
+// and CACert; there is no custom transport here.
+func New(cfg Config) (*Client, error) {
+	if len(cfg.URL) == 0 {
+		return nil, fmt.Errorf("opensearch.url: at least one cluster URL is required")
+	}
+
+	username, password := cfg.Username, cfg.Password
+	if cfg.NoAuth {
+		username, password = "", ""
+	}
+
+	var caCert []byte
+	if cfg.CACertPath != "" {
+		// Every branch names the key that caused it: a TLS failure at startup is
+		// nearly always a mismatch between what the operator wrote in the config
+		// and what the cluster expects, and "x509: certificate signed by unknown
+		// authority" alone sends people looking in the wrong place.
+		pem, err := os.ReadFile(cfg.CACertPath)
+		if err != nil {
+			return nil, fmt.Errorf("opensearch.ca_cert_path %q cannot be read: %w", cfg.CACertPath, err)
+		}
+		caCert = pem
+	}
+
+	noDiscovery := false
+	api, err := opensearchapi.NewClient(opensearchapi.Config{
+		Client: opensearch.Config{
+			Addresses: cfg.URL,
+			Username:  username,
+			Password:  password,
+			// ssl_verify = false is the documented escape hatch for a lab
+			// cluster with a self-signed certificate.
+			InsecureSkipVerify: !cfg.SSLVerify,
+			CACert:             caCert,
+			// A retry is a second request the caller did not ask for; whether to
+			// retry a tool call is the MCP client's decision.
+			DisableRetry: true,
+			// timeout bounds a single request.
+			RequestTimeout: cfg.Timeout,
+			// Explicit false, not nil: with nil the SDK inherits
+			// OPENSEARCH_GO_ROUTER from the environment and starts node
+			// discovery on its own. Discovery is not wired yet (see
+			// DiscoverNodes above), so it stays pinned off.
+			DiscoverNodesOnStart: &noDiscovery,
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("opensearch: %w", err)
+	}
+
+	return &Client{
+		api: api,
+	}, nil
+}
+
+// Close releases the connections of the underlying SDK client.
+func (c *Client) Close() error {
+	return c.api.Client.Close()
+}
+
+// Inspectable is an SDK response type that exposes its underlying response
+// through Inspect, which is all the error mapping below needs.
+type inspectable interface {
+	comparable
+	Inspect() opensearchapi.Inspect
+}
+
+// do runs an SDK API call and normalizes its failure into the package's
+// typed errors: a non-2xx response maps through errorTypeForStatus, a
+// deadline (either spelling) stays ErrTimeout, and everything else is
+// ErrUpstream. A non-nil response with no error means success and is
+// returned as-is. T is the SDK response pointer type (*CatIndicesResp, ...),
+// which every generated SDK method returns.
+func do[T inspectable](ctx context.Context, run func(ctx context.Context) (T, error)) (T, error) {
+	var zero T
+	resp, err := run(ctx)
+	if err == nil {
+		return resp, nil
+	}
+	// A transport failure can leave resp nil; Inspect on a nil pointer would
+	// panic. (T is a type parameter, so the nil check goes through any.)
+	if resp != zero {
+		if sr := resp.Inspect().Response; sr != nil && sr.StatusCode >= 100 {
+			// Status 0 means no response was received: a failure like a
+			// deadline then still has to fall through to the deadline check
+			// below, not be mapped as upstream by errorTypeForStatus(0).
+			if t := errorTypeForStatus(sr.StatusCode); t != "" {
+				return zero, NewError(t, sr.StatusCode,
+					fmt.Sprintf("HTTP %d: %v", sr.StatusCode, err), err)
+			}
+		}
+	}
+
+	// The two deadline spellings are not interchangeable (see Classify):
+	// RequestTimeout surfaces as context.DeadlineExceeded, while a hit
+	// connection read deadline surfaces only as os.ErrDeadlineExceeded.
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return zero, NewError(ErrTimeout, 0, "", err)
+	}
+
+	return zero, NewError(ErrUpstream, 0, "", err)
+}
+
+// ListIndices returns the names of the indices. An empty index means all
+// indices; otherwise the given name or pattern.
+//
+// The request goes through the SDK's Cat.Indices (GET
+// /_cat/indices?format=json; the SDK sets format=json itself). The SDK
+// decodes into its typed structs; all the caller needs is the index field,
+// which is what is returned.
+func (c *Client) ListIndices(ctx context.Context, index string) ([]string, error) {
+	req := &opensearchapi.CatIndicesReq{}
+	if index != "" {
+		req.Indices = []string{index}
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.CatIndicesResp, error) {
+		return c.api.Cat.Indices(ctx, req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(resp.Indices))
+	for i := range resp.Indices {
+		names = append(names, resp.Indices[i].Index)
+	}
+	return names, nil
+}

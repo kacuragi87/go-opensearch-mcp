@@ -5,9 +5,8 @@ import (
 	"log/slog"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
@@ -28,7 +27,7 @@ type Deps struct {
 	Log    *slog.Logger
 	In     io.Reader
 	Out    io.Writer
-	Client *opensearch.Client
+	Client *client.Client
 }
 
 // New builds the MCP server and registers the tools this build ships: one

@@ -9,8 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -61,10 +60,10 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 	return fc
 }
 
-func (fc *fakeCluster) client(t *testing.T) *opensearch.Client {
+func (fc *fakeCluster) client(t *testing.T) *client.Client {
 	t.Helper()
 	cfg := indices.opensearchConfigFor(fc.server.URL)
-	c, err := opensearch.New(cfg, nil)
+	c, err := client.New(cfg, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -79,7 +78,7 @@ func (fc *fakeCluster) requests() []recordedRequest {
 }
 
 // call invokes the handler the way a tools/call does, with arguments as a map.
-func call(t *testing.T, client *opensearch.Client, args map[string]any) (string, bool) {
+func call(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
 	t.Helper()
 	tcr := mcp.CallToolRequest{}
 	if args != nil {

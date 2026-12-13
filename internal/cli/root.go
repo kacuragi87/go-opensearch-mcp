@@ -4,18 +4,12 @@ import (
 	"os"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/opensearch"
 	"github.com/spf13/cobra"
 )
-
-// Deps carries what the command needs from the rest of the program. It is
-// distinct from mcpserver.Deps even where it holds the same things: this type is
-// the CLI's seam for tests, and growing it must not change the server's
-// constructor.
-type Deps struct{}
 
 // NewRootCommand is the single exported entry point for the command tree: it
 // builds the tree, binds the flag surface to it, and points RunE at the startup
@@ -23,7 +17,7 @@ type Deps struct{}
 // on Deps: Deps is copied by value, so a field written here would be invisible
 // to the caller, and a pointer field would let a caller rebind flags on a tree
 // that already owns them.
-func NewRootCommand(deps Deps) *cobra.Command {
+func NewRootCommand() *cobra.Command {
 	root := newRootCommand()
 	flags := Flags(root.Flags())
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -68,7 +62,7 @@ func newRootCommand() *cobra.Command {
 // result and then serves the MCP server over the configured transport. It
 // returns when the command's context is cancelled — the context fang cancels on
 // SIGINT/SIGTERM — so graceful shutdown needs no signal handling here.
-func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
+func runServer(cmd *cobra.Command, flags *FlagValues) error {
 	cfg, warnings, err := loadConfig(flags, os.LookupEnv)
 	if err != nil {
 		return err
@@ -103,7 +97,7 @@ func runServer(cmd *cobra.Command, deps Deps, flags *FlagValues) error {
 	//
 	// New makes no request, so an unreachable cluster cannot fail or delay
 	// startup here; readiness is not gated on the cluster answering.
-	client, err := opensearch.New(cfg.OpenSearch, nil)
+	client, err := client.New(cfg.OpenSearch, nil)
 	if err != nil {
 		logging.StartupFailed(log, err)
 		return err // exit 1: a runtime failure, not a usage error

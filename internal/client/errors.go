@@ -1,4 +1,4 @@
-// Package opensearch is the client for one OpenSearch cluster: request and
+// Package client is the client for one OpenSearch cluster: request and
 // response types, TLS and auth assembly, node discovery, a lazily cached
 // version probe, and the typed errors the metrics layer counts.
 //
@@ -6,7 +6,7 @@
 // tool_errors_total is a closed set of seven strings (§7) and it has to come
 // from a typed value: matching text in an error message would break the moment a
 // message is reworded, and would be wrong in silence.
-package opensearch
+package client
 
 import (
 	"context"
