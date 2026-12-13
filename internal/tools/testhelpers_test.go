@@ -1,12 +1,17 @@
 package tools
 
-import "github.com/kacuragi87/go-opensearch-mcp/internal/config"
+import (
+	"time"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+)
 
 // opensearchConfigFor builds a client config pointing at url with verification
 // off (httptest certificates are self-signed).
-func opensearchConfigFor(url string) config.OpenSearch {
-	cfg := config.Defaults().OpenSearch
-	cfg.URL = []string{url}
-	cfg.SSLVerify = false
-	return cfg
+func opensearchConfigFor(url string) client.Config {
+	return client.Config{
+		URL:       []string{url},
+		SSLVerify: false,
+		Timeout:   5 * time.Second,
+	}
 }

@@ -289,3 +289,145 @@ func writeCertPEM(t *testing.T, cert *x509.Certificate) string {
 	}
 	return path
 }
+
+// --- domain wrappers (Task 3) ---
+
+// TestIndexDetailReturnsRawBody pins the raw-body contract: the tool prints the
+// cluster's GET /{index} reply verbatim, so the wrapper must hand back the exact
+// bytes, not a re-encoded struct.
+func TestIndexDetailReturnsRawBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/alpha" {
+			t.Errorf("path = %q; want /alpha", r.URL.Path)
+		}
+		io.WriteString(w, `{"alpha":{"settings":{}}}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	body, err := c.IndexDetail(context.Background(), "alpha")
+	if err != nil {
+		t.Fatalf("IndexDetail: %v", err)
+	}
+	if string(body) != `{"alpha":{"settings":{}}}` {
+		t.Errorf("body = %q; want the raw reply", body)
+	}
+}
+
+// TestIndexDetailErrorCarriesStatus pins the typed-error path: a 404 must come
+// back as an *Error with Status 404, which is what the tool's error text reads.
+func TestIndexDetailErrorCarriesStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		io.WriteString(w, `{"error":"no index"}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	_, err := c.IndexDetail(context.Background(), "missing")
+	if err == nil {
+		t.Fatal("want an error for a missing index")
+	}
+	var typed *Error
+	if !errors.As(err, &typed) || typed.Status != http.StatusNotFound {
+		t.Fatalf("err = %v; want an *Error with status 404", err)
+	}
+}
+
+// TestResolveIndexNames pins the fallback path: the wrapper returns the resolved
+// index names, which is all the 403 fallback needs.
+func TestResolveIndexNames(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_resolve/index/*" {
+			t.Errorf("path = %q; want /_resolve/index/*", r.URL.Path)
+		}
+		io.WriteString(w, `{"indices":[{"name":"x"},{"name":"y"}]}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	names, err := c.ResolveIndex(context.Background(), "*")
+	if err != nil {
+		t.Fatalf("ResolveIndex: %v", err)
+	}
+	if len(names) != 2 || names[0] != "x" || names[1] != "y" {
+		t.Errorf("names = %v; want [x y]", names)
+	}
+}
+
+// TestClusterVersionProbesOnce pins the lazy cache: two calls make one request.
+// A probe per call is exactly the per-call GET / the Python version was
+// criticised for.
+func TestClusterVersionProbesOnce(t *testing.T) {
+	var hits int64
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			t.Errorf("path = %q; want /", r.URL.Path)
+		}
+		mu.Lock()
+		hits++
+		mu.Unlock()
+		io.WriteString(w, `{"version":{"number":"2.19.0","distribution":"opensearch"}}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	v1, err := c.ClusterVersion(context.Background())
+	if err != nil {
+		t.Fatalf("ClusterVersion: %v", err)
+	}
+	v2, err := c.ClusterVersion(context.Background())
+	if err != nil {
+		t.Fatalf("ClusterVersion (second): %v", err)
+	}
+	if v1 != v2 {
+		t.Errorf("versions differ: %v vs %v; want the cached value", v1, v2)
+	}
+	mu.Lock()
+	h := hits
+	mu.Unlock()
+	if h != 1 {
+		t.Errorf("server saw %d requests; want exactly 1 (cached)", h)
+	}
+	if v1.Major != 2 || v1.Minor != 19 || v1.Patch != 0 {
+		t.Errorf("version = %v; want 2.19.0", v1)
+	}
+	if v1.Distribution != "opensearch" {
+		t.Errorf("distribution = %q; want opensearch", v1.Distribution)
+	}
+}
+
+// TestCheckVersionFailOpen pins the gate's failure mode: a probe error must not
+// block the tool. An unreachable cluster still has to produce a server whose
+// tools can report the real connection error.
+func TestCheckVersionFailOpen(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		io.WriteString(w, `{"error":"boom"}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	if err := c.CheckVersion(context.Background(), Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
+		t.Errorf("CheckVersion = %v; want nil (fail-open)", err)
+	}
+}
+
+// TestCheckVersionBelowMinimum pins the gate's real job: a cluster older than
+// the minimum is rejected with an error naming both versions.
+func TestCheckVersionBelowMinimum(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"version":{"number":"0.9.0","distribution":"opensearch"}}`)
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	err := c.CheckVersion(context.Background(), Version{Major: 1, Minor: 0, Patch: 0})
+	if err == nil {
+		t.Fatal("want an error for a 0.9.0 cluster below 1.0.0")
+	}
+	if !strings.Contains(err.Error(), "0.9.0") || !strings.Contains(err.Error(), "1.0.0") {
+		t.Errorf("err = %v; want it to name both versions", err)
+	}
+}

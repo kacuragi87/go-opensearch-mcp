@@ -11,6 +11,7 @@ import (
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
+	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
 // wantListIndexFallbackNote is the Python list_indices_tool fallback_note,
@@ -20,8 +21,9 @@ import (
 const wantListIndexFallbackNote = "\nNote: insufficient permissions for _cat/indices (requires cluster_monitor and indices_monitor). Falling back to _resolve/index. Showing index names only — health, size, and doc count are unavailable."
 
 // fakeCluster is an httptest stand-in for a cluster: GET / answers the
-// version probe, catStatus/catBody answer _cat/indices, every other path
-// goes to resolveBody (or a generic route). Requests are recorded in
+// version probe, catStatus/catBody answer _cat/indices, resolveBody answers
+// _resolve/index, and every other path (GET /{index}) answers detailBody —
+// the index-detail shape a real cluster returns. Requests are recorded in
 // arrival order so a test can assert which endpoint the tool hit.
 type fakeCluster struct {
 	mu          sync.Mutex
@@ -52,8 +54,13 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 		case r.URL.Path == "/_cat/indices":
 			w.WriteHeader(fc.catStatus)
 			_, _ = w.Write([]byte(fc.catBody))
-		default:
+		case strings.HasPrefix(r.URL.Path, "/_resolve/index/"):
 			_, _ = w.Write([]byte(fc.resolveBody))
+		default:
+			// GET /{index}: echo the requested index name so a test can assert
+			// the path was hit without pinning the body content.
+			name := strings.TrimPrefix(r.URL.Path, "/")
+			_, _ = w.Write([]byte(`{"` + name + `":{"settings":{}}}`))
 		}
 	}))
 	t.Cleanup(fc.server.Close)
@@ -62,8 +69,7 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 
 func (fc *fakeCluster) client(t *testing.T) *client.Client {
 	t.Helper()
-	cfg := indices.opensearchConfigFor(fc.server.URL)
-	c, err := client.New(cfg, nil)
+	c, err := client.New(opensearchConfigFor(fc.server.URL))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -84,7 +90,7 @@ func call(t *testing.T, client *client.Client, args map[string]any) (string, boo
 	if args != nil {
 		tcr.Params.Arguments = args
 	}
-	res, err := toolListIndexHandler(context.Background(), Deps{Client: client}, tcr)
+	res, err := toolListIndexHandler(context.Background(), client, tcr)
 	if err != nil {
 		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
 	}
@@ -349,4 +355,22 @@ func countOccurrences(s, sub string) int {
 
 func indexOf(s, sub string) int {
 	return strings.Index(s, sub)
+}
+
+// TestRegisterAddsListIndexTool pins Register's call site: the exported entry
+// mcpserver.New uses must wire exactly ListIndexTool into the server. This is
+// the only test that proves the registration happens at all — the spec's
+// "one call site" contract.
+func TestRegisterAddsListIndexTool(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, catJSON("alpha"), "")
+	s := mcpgo.NewMCPServer("test", "dev")
+	Register(s, fc.client(t))
+
+	tools := s.ListTools()
+	if len(tools) != 1 {
+		t.Fatalf("registered %d tools; want 1 (ListIndexTool)", len(tools))
+	}
+	if _, ok := tools[toolNameListIndex]; !ok {
+		t.Errorf("registered tools = %v; want ListIndexTool", tools)
+	}
 }

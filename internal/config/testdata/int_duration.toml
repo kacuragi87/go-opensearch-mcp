@@ -1,4 +1,0 @@
-[opensearch]
-timeout = 30
-query_timeout = "2m"
-version_probe_timeout = 0

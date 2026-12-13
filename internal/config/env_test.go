@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
 func lookupFrom(m map[string]string) func(string) (string, bool) {
@@ -37,11 +39,8 @@ func TestApplyEnvOverridesScalars(t *testing.T) {
 	if !cfg.OpenSearch.NoAuth || cfg.OpenSearch.SSLVerify {
 		t.Errorf("bools not applied: %+v", cfg.OpenSearch)
 	}
-	if time.Duration(cfg.OpenSearch.Timeout) != 45*time.Second {
-		t.Errorf("timeout = %v", time.Duration(cfg.OpenSearch.Timeout))
-	}
-	if cfg.OpenSearch.MaxResponseSize != 2048 {
-		t.Errorf("max_response_size = %d", cfg.OpenSearch.MaxResponseSize)
+	if cfg.OpenSearch.Timeout != 45*time.Second {
+		t.Errorf("timeout = %v", cfg.OpenSearch.Timeout)
 	}
 	if !cfg.Tools.AllowWrite {
 		t.Error("allow_write not applied")
@@ -192,7 +191,7 @@ func TestApplyEnvRemovedKeysWarnOnce(t *testing.T) {
 func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 	for _, raw := range []string{"", " ", "\n"} {
 		cfg := Defaults()
-		cfg.Tools.Categories = map[string]Category{
+		cfg.Tools.Categories = map[string]tools.Category{
 			"finops": {Tools: []string{"GetAllocationTool"}},
 		}
 		enabled := []string{"finops"}
@@ -219,7 +218,7 @@ func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 // no-op above (skipping every empty-ish input) would pass.
 func TestApplyEnvToolCategoriesEmptyJSONObjectMeansNone(t *testing.T) {
 	cfg := Defaults()
-	cfg.Tools.Categories = map[string]Category{
+	cfg.Tools.Categories = map[string]tools.Category{
 		"finops": {Tools: []string{"GetAllocationTool"}},
 	}
 
@@ -257,11 +256,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		"OPENSEARCH_NO_AUTH":               "true",
 		"OPENSEARCH_SSL_VERIFY":            "false",
 		"OPENSEARCH_CA_CERT_PATH":          "/ca.crt",
-		"OPENSEARCH_CLIENT_CERT_PATH":      "/tls.crt",
-		"OPENSEARCH_CLIENT_KEY_PATH":       "/tls.key",
-		"OPENSEARCH_TIMEOUT":               "11s",
-		"OPENSEARCH_QUERY_TIMEOUT":         "12s",
-		"OPENSEARCH_MAX_RESPONSE_SIZE":     "4096",
+		"OPENSEARCH_TIMEOUT": "11s",
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE":  "true",
 		"OPENSEARCH_ENABLED_TOOLS":         "ListIndexTool",
 		"OPENSEARCH_DISABLED_TOOLS":        "DeleteIndexTool",
@@ -270,8 +265,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		"OPENSEARCH_ENABLED_CATEGORIES":    "core_tools",
 		"OPENSEARCH_DISABLED_CATEGORIES":   "monitoring",
 		"OPENSEARCH_TOOL_CATEGORIES":       `{"finops":["GetAllocationTool"]}`,
-		"OPENSEARCH_DISCOVER_NODES":        "true",
-		"OPENSEARCH_VERSION_PROBE_TIMEOUT": "13s",
+		"OPENSEARCH_DISCOVER_NODES": "true",
 		"MCP_TRANSPORT":                    "http",
 		"MCP_HOST":                         "0.0.0.0",
 		"MCP_PORT":                         "1234",
@@ -296,11 +290,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"no_auth", cfg.OpenSearch.NoAuth, true},
 		{"ssl_verify", cfg.OpenSearch.SSLVerify, false},
 		{"ca_cert_path", cfg.OpenSearch.CACertPath, "/ca.crt"},
-		{"client_cert_path", cfg.OpenSearch.ClientCertPath, "/tls.crt"},
-		{"client_key_path", cfg.OpenSearch.ClientKeyPath, "/tls.key"},
-		{"timeout", time.Duration(cfg.OpenSearch.Timeout), 11 * time.Second},
-		{"query_timeout", time.Duration(cfg.OpenSearch.QueryTimeout), 12 * time.Second},
-		{"max_response_size", cfg.OpenSearch.MaxResponseSize, int64(4096)},
+		{"timeout", cfg.OpenSearch.Timeout, 11 * time.Second},
 		{"allow_write", cfg.Tools.AllowWrite, true},
 		{"enabled_tools", cfg.Tools.EnabledTools, []string{"ListIndexTool"}},
 		{"disabled_tools", cfg.Tools.DisabledTools, []string{"DeleteIndexTool"}},
@@ -308,7 +298,6 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"disabled_tools_regex", cfg.Tools.DisabledToolsRegex, []string{"^Delete"}},
 		{"disabled_categories", cfg.Tools.DisabledCategories, []string{"monitoring"}},
 		{"discover_nodes", cfg.OpenSearch.DiscoverNodes, true},
-		{"version_probe_timeout", time.Duration(cfg.OpenSearch.VersionProbeTimeout), 13 * time.Second},
 		{"transport", cfg.Server.Transport, "http"},
 		{"host", cfg.Server.Host, "0.0.0.0"},
 		{"port", cfg.Server.Port, 1234},
@@ -350,16 +339,14 @@ func TestEnvBindingNamesAreExactlyTheSpecSet(t *testing.T) {
 	allowed := []string{
 		"MCP_HOST", "MCP_LOG_FORMAT", "MCP_LOG_LEVEL", "MCP_METRICS_LISTEN_ADDR",
 		"MCP_PORT", "MCP_TRANSPORT",
-		"OPENSEARCH_ALLOW_WRITE", "OPENSEARCH_CA_CERT_PATH", "OPENSEARCH_CLIENT_CERT_PATH",
-		"OPENSEARCH_CLIENT_KEY_PATH", "OPENSEARCH_DISABLED_CATEGORIES",
+		"OPENSEARCH_ALLOW_WRITE", "OPENSEARCH_CA_CERT_PATH", "OPENSEARCH_DISABLED_CATEGORIES",
 		"OPENSEARCH_DISABLED_TOOLS", "OPENSEARCH_DISABLED_TOOLS_REGEX",
 		"OPENSEARCH_DISCOVER_NODES", "OPENSEARCH_ENABLED_CATEGORIES",
 		"OPENSEARCH_ENABLED_TOOLS", "OPENSEARCH_ENABLED_TOOLS_REGEX",
-		"OPENSEARCH_MAX_RESPONSE_SIZE", "OPENSEARCH_NO_AUTH", "OPENSEARCH_PASSWORD",
-		"OPENSEARCH_QUERY_TIMEOUT", "OPENSEARCH_SETTINGS_ALLOW_WRITE",
+		"OPENSEARCH_NO_AUTH", "OPENSEARCH_PASSWORD", "OPENSEARCH_SETTINGS_ALLOW_WRITE",
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", "OPENSEARCH_SSL_VERIFY",
 		"OPENSEARCH_TIMEOUT", "OPENSEARCH_TOOL_CATEGORIES", "OPENSEARCH_URL",
-		"OPENSEARCH_USERNAME", "OPENSEARCH_VERSION_PROBE_TIMEOUT",
+		"OPENSEARCH_USERNAME",
 		"OPENSEARCH_AWS_ACCESS_KEY_ID", "OPENSEARCH_AWS_REGION",
 		"OPENSEARCH_AWS_SECRET_ACCESS_KEY", "OPENSEARCH_AWS_SESSION_TOKEN",
 		"OPENSEARCH_ALLOW_AMBIENT_AWS_FALLBACK", "OPENSEARCH_DYNAMIC_CONNECTION",
@@ -521,7 +508,7 @@ func TestApplyEnvRemovedMemoryPrefixFromRealEnvironment(t *testing.T) {
 
 func TestApplyEnvCategoriesJSONReplacesWholeMap(t *testing.T) {
 	cfg := Defaults()
-	cfg.Tools.Categories = map[string]Category{"old": {Tools: []string{"StaleTool"}}}
+	cfg.Tools.Categories = map[string]tools.Category{"old": {Tools: []string{"StaleTool"}}}
 
 	ApplyEnv(&cfg, lookupFrom(map[string]string{
 		"OPENSEARCH_TOOL_CATEGORIES": `{"finops":["GetIndexStatsTool"]}`,

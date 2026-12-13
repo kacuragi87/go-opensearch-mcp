@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	opensearch "github.com/opensearch-project/opensearch-go/v4"
@@ -21,6 +22,13 @@ import (
 // typed-error contract; callers get SDK responses from the domain methods.
 type Client struct {
 	api *opensearchapi.Client
+
+	// versionMu guards the version cache. version is nil until a probe succeeds,
+	// and versionWait is non-nil only while a probe is in flight; both invariants
+	// are documented on ClusterVersion.
+	versionMu   sync.Mutex
+	version     *Version
+	versionWait chan struct{}
 }
 
 // Config describes the cluster connection: where to connect, how to
@@ -149,6 +157,28 @@ func do[T inspectable](ctx context.Context, run func(ctx context.Context) (T, er
 	}
 
 	return zero, NewError(ErrUpstream, 0, "", err)
+}
+
+// ListIndicesRaw returns the raw JSON body of GET /_cat/indices?format=json.
+// The detail-without-index path prints the cluster's reply verbatim (health,
+// status, docs.count and every other field), so the wrapper must hand back the
+// exact bytes, not the SDK's typed decode — a re-encode would drop fields the
+// typed structs do not know about.
+//
+// The SDK decodes into CatIndicesResp; the raw bytes survive on the response,
+// and HijackBody transfers ownership so the caller may retain them.
+func (c *Client) ListIndicesRaw(ctx context.Context, index string) ([]byte, error) {
+	req := &opensearchapi.CatIndicesReq{}
+	if index != "" {
+		req.Indices = []string{index}
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.CatIndicesResp, error) {
+		return c.api.Cat.Indices(ctx, req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Inspect().Response.HijackBody(), nil
 }
 
 // ListIndices returns the names of the indices. An empty index means all

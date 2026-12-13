@@ -1,13 +1,14 @@
 package config
 
 import (
-	"errors"
+	"bytes"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tomlutil"
 	"github.com/pelletier/go-toml/v2"
 )
 
@@ -24,54 +25,71 @@ func Defaults() Config {
 			LogFormat: "text",
 		},
 		OpenSearch: client.Config{
-			SSLVerify:           true,
-			Timeout:             30 * time.Second,
-			QueryTimeout:        10 * time.Second,
-			VersionProbeTimeout: 5 * time.Second,
-			MaxResponseSize:     10 * 1024 * 1024,
+			SSLVerify: true,
+			Timeout:   30 * time.Second,
 		},
-		Tools: Tools{AllowWrite: false},
+		Tools: tools.Config{AllowWrite: false},
 	}
 }
 
 // Load reads path over the defaults. An empty path is not an error: it is how the
 // caller says "no file", which must still yield a usable configuration.
-// Unknown keys are rejected because a silently ignored `opensearsh:` typo is the
-// worst failure mode a config layer has: the server starts and behaves as if the
-// user had configured nothing.
+// Unknown keys are rejected by the decoder (tomlutil.Decode) because a silently
+// ignored `opensearsh:` typo is the worst failure mode a config layer has: the
+// server starts and behaves as if the user had configured nothing.
+//
+// The [opensearch] block decodes through a shadow struct whose Timeout is a
+// tomlutil.Duration: client.Config.Timeout is a plain time.Duration, and
+// go-toml cannot decode `timeout = "45s"` into one ("cannot decode TOML string
+// into struct field"). The shadow decode keeps the file spelling working without
+// changing a field type another package owns.
 func Load(path string) (Config, error) {
 	cfg := Defaults()
 	if path == "" {
 		return cfg, nil
 	}
 
-	f, err := os.Open(path)
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return cfg, fmt.Errorf("parse config %s: %w", path, err)
 	}
-	defer f.Close()
 
-	if err = toml.NewDecoder(f).DisallowUnknownFields().Decode(&cfg); err != nil {
-		return cfg, fmt.Errorf("parse config %s: %w", path, nameUnknownKeys(err))
+	var shadow struct {
+		Server     Server           `toml:"server"`
+		Metrics    Metrics          `toml:"metrics"`
+		OpenSearch openSearchShadow `toml:"opensearch"`
+		Tools      tools.Config     `toml:"tools"`
+	}
+	if err := toml.NewDecoder(bytes.NewReader(raw)).DisallowUnknownFields().Decode(&shadow); err != nil {
+		return cfg, fmt.Errorf("parse config %s: %w", path, tomlutil.NameUnknownKeys(err))
 	}
 
+	cfg.Server = shadow.Server
+	cfg.Metrics = shadow.Metrics
+	cfg.Tools = shadow.Tools
+	cfg.OpenSearch = client.Config{
+		URL:           shadow.OpenSearch.URL,
+		DiscoverNodes: shadow.OpenSearch.DiscoverNodes,
+		Username:      shadow.OpenSearch.Username,
+		Password:      shadow.OpenSearch.Password,
+		NoAuth:        shadow.OpenSearch.NoAuth,
+		SSLVerify:     shadow.OpenSearch.SSLVerify,
+		CACertPath:    shadow.OpenSearch.CACertPath,
+		Timeout:       time.Duration(shadow.OpenSearch.Timeout),
+	}
 	return cfg, nil
 }
 
-// nameUnknownKeys exists because go-toml's strict-mode Error() is the same
-// sentence for every document ("fields in the document are missing in the
-// target struct"); the offending key survives only in the wrapped DecodeErrors.
-// A user who typed `opensearsh:` needs the key, not the sentence.
-func nameUnknownKeys(err error) error {
-	var missing *toml.StrictMissingError
-	if !errors.As(err, &missing) || len(missing.Errors) == 0 {
-		return err
-	}
-
-	keys := make([]string, 0, len(missing.Errors))
-	for i := range missing.Errors {
-		keys = append(keys, strings.Join(missing.Errors[i].Key(), "."))
-	}
-	return fmt.Errorf("unknown configuration key %s: %w",
-		strings.Join(keys, ", "), err)
+// openSearchShadow mirrors client.Config with a tomlutil.Duration Timeout so a
+// quoted TOML duration decodes. Field names and toml tags must stay in sync with
+// client.Config — a rename there without a rename here silently drops the value.
+type openSearchShadow struct {
+	URL           []string          `toml:"url"`
+	DiscoverNodes bool              `toml:"discover_nodes"`
+	Username      string            `toml:"username"`
+	Password      string            `toml:"password"`
+	NoAuth        bool              `toml:"no_auth"`
+	SSLVerify     bool              `toml:"ssl_verify"`
+	CACertPath    string            `toml:"ca_cert_path"`
+	Timeout       tomlutil.Duration `toml:"timeout"`
 }

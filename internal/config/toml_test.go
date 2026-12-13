@@ -23,11 +23,8 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.NoAuth {
 		t.Error("no_auth should default to false")
 	}
-	if time.Duration(cfg.OpenSearch.Timeout) != 45*time.Second {
-		t.Errorf("timeout = %v; want 45s", time.Duration(cfg.OpenSearch.Timeout))
-	}
-	if cfg.OpenSearch.MaxResponseSize != 2048 {
-		t.Errorf("max_response_size = %d; want 2048", cfg.OpenSearch.MaxResponseSize)
+	if cfg.OpenSearch.Timeout != 45*time.Second {
+		t.Errorf("timeout = %v; want 45s", cfg.OpenSearch.Timeout)
 	}
 	if !cfg.Tools.AllowWrite {
 		t.Error("allow_write should be true")
@@ -56,12 +53,6 @@ func TestLoadFullFile(t *testing.T) {
 	if got := cfg.Tools.Overrides["ListIndexTool"].Args["index"]; got != "Index name or pattern" {
 		t.Errorf("ListIndexTool args.index = %q", got)
 	}
-	if time.Duration(cfg.OpenSearch.QueryTimeout) != 12*time.Second {
-		t.Errorf("query_timeout = %v", time.Duration(cfg.OpenSearch.QueryTimeout))
-	}
-	if time.Duration(cfg.OpenSearch.VersionProbeTimeout) != 3*time.Second {
-		t.Errorf("version_probe_timeout = %v", time.Duration(cfg.OpenSearch.VersionProbeTimeout))
-	}
 	if cfg.Metrics.ListenAddr != "127.0.0.1:9090" {
 		t.Errorf("listen_addr = %q", cfg.Metrics.ListenAddr)
 	}
@@ -87,7 +78,6 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 		"transport", "host", "port", "log_level", "log_format", "listen_addr",
 		"url", "discover_nodes", "username", "password", "no_auth", "ssl_verify",
 		"ca_cert_path", "timeout",
-		"query_timeout", "max_response_size", "version_probe_timeout",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
 		"allow_write", "tools", "display_name", "description", "args",
@@ -117,17 +107,8 @@ func TestLoadEmptyPathGivesDefaults(t *testing.T) {
 	if cfg.Server.LogLevel != "info" || cfg.Server.LogFormat != "text" {
 		t.Errorf("log defaults = %q/%q; want info/text", cfg.Server.LogLevel, cfg.Server.LogFormat)
 	}
-	if got := time.Duration(cfg.OpenSearch.Timeout); got != 30*time.Second {
-		t.Errorf("timeout default = %v; want 30s", got)
-	}
-	if got := time.Duration(cfg.OpenSearch.QueryTimeout); got != 10*time.Second {
-		t.Errorf("query_timeout default = %v; want 10s", got)
-	}
-	if got := time.Duration(cfg.OpenSearch.VersionProbeTimeout); got != 5*time.Second {
-		t.Errorf("version_probe_timeout default = %v; want 5s", got)
-	}
-	if cfg.OpenSearch.MaxResponseSize != 10*1024*1024 {
-		t.Errorf("max_response_size = %d; want 10 MB", cfg.OpenSearch.MaxResponseSize)
+	if cfg.OpenSearch.Timeout != 30*time.Second {
+		t.Errorf("timeout default = %v; want 30s", cfg.OpenSearch.Timeout)
 	}
 	if cfg.OpenSearch.SSLVerify != true {
 		t.Error("ssl_verify should default to true")

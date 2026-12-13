@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 // builtinCategories are the categories the tool registry defines itself. Their
@@ -38,8 +37,7 @@ func (c Config) Validate() error {
 }
 
 // validateOpenSearch covers the cluster connection: a URL is required and must
-// be absolute HTTP(S), mTLS must be complete, and the bounds that a request
-// relies on must be usable.
+// be absolute HTTP(S), and the request timeout must be usable.
 func (c Config) validateOpenSearch() error {
 	if len(c.OpenSearch.URL) == 0 {
 		return fmt.Errorf("opensearch.url is required: set at least one node URL, for example https://localhost:9200")
@@ -57,29 +55,8 @@ func (c Config) validateOpenSearch() error {
 		}
 	}
 
-	// mTLS needs a pair; one half alone cannot be used and is almost always a
-	// copy-paste slip, so name the missing key instead of starting without it.
-	if (c.OpenSearch.ClientCertPath == "") != (c.OpenSearch.ClientKeyPath == "") {
-		return fmt.Errorf("opensearch.client_cert_path and opensearch.client_key_path must be set together")
-	}
-
 	if c.OpenSearch.Timeout <= 0 {
-		return fmt.Errorf("opensearch.timeout must be greater than zero, got %s", time.Duration(c.OpenSearch.Timeout))
-	}
-	if c.OpenSearch.VersionProbeTimeout <= 0 {
-		return fmt.Errorf("opensearch.version_probe_timeout must be greater than zero, got %s", time.Duration(c.OpenSearch.VersionProbeTimeout))
-	}
-	// query_timeout 0 and max_response_size 0 both mean "no limit", so they are
-	// allowed to be zero but never negative. The two reach that meaning
-	// differently: max_response_size = 0 disables the response limit outright,
-	// while query_timeout = 0 means the parameter is not passed to
-	// SearchIndexTool at all (spec §5), so Task 9 must omit it rather than render
-	// "0s" into cancel_after_time_interval — the cluster reads 0s as "cancel now".
-	if c.OpenSearch.QueryTimeout < 0 {
-		return fmt.Errorf("opensearch.query_timeout must not be negative, got %s", time.Duration(c.OpenSearch.QueryTimeout))
-	}
-	if c.OpenSearch.MaxResponseSize < 0 {
-		return fmt.Errorf("opensearch.max_response_size must not be negative, got %d", c.OpenSearch.MaxResponseSize)
+		return fmt.Errorf("opensearch.timeout must be greater than zero, got %s", c.OpenSearch.Timeout)
 	}
 	return nil
 }

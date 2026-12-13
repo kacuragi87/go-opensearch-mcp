@@ -3,6 +3,8 @@ package config
 import (
 	"strings"
 	"testing"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
 func validConfig() Config {
@@ -35,15 +37,6 @@ func TestValidateRejectsBadURLScheme(t *testing.T) {
 	}
 }
 
-func TestValidateRejectsHalfConfiguredMTLS(t *testing.T) {
-	cfg := validConfig()
-	cfg.OpenSearch.ClientCertPath = "/certs/tls.crt"
-	err := cfg.Validate()
-	if err == nil || !strings.Contains(err.Error(), "client_key_path") {
-		t.Fatalf("want client_key_path error, got %v", err)
-	}
-}
-
 func TestValidateRejectsUnknownTransport(t *testing.T) {
 	cfg := validConfig()
 	cfg.Server.Transport = "stream"
@@ -54,44 +47,18 @@ func TestValidateRejectsUnknownTransport(t *testing.T) {
 
 func TestValidateRejectsReservedCategoryOverride(t *testing.T) {
 	cfg := validConfig()
-	cfg.Tools.Categories = map[string]Category{"core_tools": {Tools: []string{"X"}}}
+	cfg.Tools.Categories = map[string]tools.Category{"core_tools": {Tools: []string{"X"}}}
 	err := cfg.Validate()
 	if err == nil || !strings.Contains(err.Error(), "reserved") {
 		t.Fatalf("want reserved-name error, got %v", err)
 	}
 }
 
-func TestValidateRejectsNegativeSizesAndTimeouts(t *testing.T) {
+func TestValidateRejectsNonPositiveTimeout(t *testing.T) {
 	cfg := validConfig()
-	cfg.OpenSearch.MaxResponseSize = -1
-	if err := cfg.Validate(); err == nil {
-		t.Fatal("expected error for negative max_response_size")
-	}
-
-	cfg = validConfig()
 	cfg.OpenSearch.Timeout = 0
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected error for zero timeout")
-	}
-
-	// The other three bounds have their own checks; without a case each, deleting
-	// one of those checks leaves the suite green.
-	cfg = validConfig()
-	cfg.OpenSearch.QueryTimeout = -1
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "query_timeout") {
-		t.Errorf("err = %v; want an error naming query_timeout", err)
-	}
-
-	cfg = validConfig()
-	cfg.OpenSearch.VersionProbeTimeout = 0
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "version_probe_timeout") {
-		t.Errorf("err = %v; want an error naming version_probe_timeout", err)
-	}
-
-	cfg = validConfig()
-	cfg.OpenSearch.VersionProbeTimeout = -1
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "version_probe_timeout") {
-		t.Errorf("err = %v; want an error naming version_probe_timeout", err)
 	}
 }
 
@@ -251,17 +218,6 @@ func TestValidateRejectsURLWithoutHost(t *testing.T) {
 	err := cfg.Validate()
 	if err == nil || !strings.Contains(err.Error(), "no host") {
 		t.Errorf("err = %v; want an error saying the URL has no host", err)
-	}
-}
-
-// TestValidateAllowsZeroLimits pins the documented meaning of the two "no limit"
-// settings: zero is allowed, negative is not.
-func TestValidateAllowsZeroLimits(t *testing.T) {
-	cfg := validConfig()
-	cfg.OpenSearch.QueryTimeout = 0
-	cfg.OpenSearch.MaxResponseSize = 0
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("zero query_timeout/max_response_size failed: %v; want them to mean no limit", err)
 	}
 }
 

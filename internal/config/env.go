@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
 // This file is the env layer of the documented precedence order (flags > env >
@@ -145,22 +147,12 @@ func envBindings() []envBinding {
 			c.OpenSearch.CACertPath = raw
 			return nil
 		}},
-		{key: "OPENSEARCH_CLIENT_CERT_PATH", apply: func(c *Config, raw string) error {
-			c.OpenSearch.ClientCertPath = raw
-			return nil
-		}},
-		{key: "OPENSEARCH_CLIENT_KEY_PATH", apply: func(c *Config, raw string) error {
-			c.OpenSearch.ClientKeyPath = raw
-			return nil
-		}},
-		{key: "OPENSEARCH_TIMEOUT", apply: setDuration(func(c *Config) *Duration { return &c.OpenSearch.Timeout })},
-		{key: "OPENSEARCH_QUERY_TIMEOUT", apply: setDuration(func(c *Config) *Duration { return &c.OpenSearch.QueryTimeout })},
-		{key: "OPENSEARCH_MAX_RESPONSE_SIZE", apply: func(c *Config, raw string) error {
-			v, err := strconv.ParseInt(raw, 10, 64)
+		{key: "OPENSEARCH_TIMEOUT", apply: func(c *Config, raw string) error {
+			v, err := time.ParseDuration(raw)
 			if err != nil {
-				return fmt.Errorf("want an integer number of bytes, got %q", raw)
+				return fmt.Errorf("want a duration such as 30s or 5m, got %q", raw)
 			}
-			c.OpenSearch.MaxResponseSize = v
+			c.OpenSearch.Timeout = v
 			return nil
 		}},
 		{key: envAllowWrite, alias: envAllowWriteAlias, apply: setBool(func(c *Config) *bool { return &c.Tools.AllowWrite })},
@@ -211,7 +203,6 @@ func envBindings() []envBinding {
 			return nil
 		}},
 		{key: "OPENSEARCH_DISCOVER_NODES", apply: setBool(func(c *Config) *bool { return &c.OpenSearch.DiscoverNodes })},
-		{key: "OPENSEARCH_VERSION_PROBE_TIMEOUT", apply: setDuration(func(c *Config) *Duration { return &c.OpenSearch.VersionProbeTimeout })},
 		{key: "MCP_TRANSPORT", apply: func(c *Config, raw string) error {
 			c.Server.Transport = raw
 			return nil
@@ -277,22 +268,6 @@ func setBool(field func(*Config) *bool) func(*Config, string) error {
 	}
 }
 
-// setDuration adapts a Duration field. It parses directly instead of going
-// through Duration.UnmarshalText because the two audiences differ: an env value
-// needs "want a duration such as 30s" for a bare "30", while a TOML error already
-// carries the file and line. Wrapping UnmarshalText produced
-// `invalid OPENSEARCH_TIMEOUT: invalid duration "30": missing unit in duration`.
-func setDuration(field func(*Config) *Duration) func(*Config, string) error {
-	return func(c *Config, raw string) error {
-		v, err := time.ParseDuration(raw)
-		if err != nil {
-			return fmt.Errorf("want a duration such as 30s or 5m, got %q", raw)
-		}
-		*field(c) = Duration(v)
-		return nil
-	}
-}
-
 // splitList parses comma-separated env lists. It returns a non-nil slice even for
 // an empty string because a set-but-empty variable means "no entries", which must
 // stay distinguishable from "not set".
@@ -313,14 +288,14 @@ func splitList(raw string) []string {
 // The caller decides what a whitespace-only value means (see the
 // OPENSEARCH_TOOL_CATEGORIES binding: it is a no-op), so an empty string here is
 // simply malformed JSON rather than a special case duplicated in two places.
-func parseCategories(raw string) (map[string]Category, error) {
-	var tools map[string][]string
-	if err := json.Unmarshal([]byte(raw), &tools); err != nil {
+func parseCategories(raw string) (map[string]tools.Category, error) {
+	var parsed map[string][]string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return nil, fmt.Errorf("want a JSON object of category name to tool list: %w", err)
 	}
-	cats := make(map[string]Category, len(tools))
-	for name, list := range tools {
-		cats[name] = Category{Tools: list}
+	cats := make(map[string]tools.Category, len(parsed))
+	for name, list := range parsed {
+		cats[name] = tools.Category{Tools: list}
 	}
 	return cats, nil
 }
