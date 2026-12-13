@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 )
 
@@ -29,14 +28,12 @@ func TestHTTPTransportShutsDownWithAnOpenStream(t *testing.T) {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 
-	cfg := config.Defaults()
-	cfg.Server.Transport = "http"
-	cfg.Server.Host, cfg.Server.Port = "127.0.0.1", portOf(t, addr)
+	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr)}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, Deps{Config: cfg, Log: logging.New(nil, "error", "text")}) }()
+	go func() { done <- New(cfg, logging.New(nil, "error", "text"), nil).Run(ctx) }()
 
 	tr := &http.Transport{}
 	t.Cleanup(tr.CloseIdleConnections)

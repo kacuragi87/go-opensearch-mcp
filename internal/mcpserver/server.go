@@ -1,33 +1,40 @@
+// Package mcpserver assembles the MCP server: the mcp-go server value, the
+// transport it is served over, and the health endpoints a container runtime
+// probes. It owns its own Config — it never sees the process-wide config.Config,
+// because the CLI maps the global value onto this type at assembly time and a
+// package must not silently grow a dependency on keys it never reads.
 package mcpserver
 
 import (
-	"io"
+	"context"
+	"fmt"
 	"log/slog"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
-// Deps is what Run and New need from the rest of the program. A field appears
-// when a transport or a hook is about to read it: Log is here because Task 17
-// hands it to the metrics listener, and adding fields as the readers arrive
-// keeps every field covered by a test.
-//
-// In and Out are the stdio streams rather than os.Stdin/os.Stdout so a test can
-// drive a whole session through buffers; nil means the process's own streams, so
-// production wiring stays implicit.
-//
-// Client is the cluster connection; nil means "no client". nil is a legal state
-// every test that does not construct one runs in, so any code that reads the
-// field must nil-check first rather than assume the production wiring.
-type Deps struct {
-	Config config.Config
-	Log    *slog.Logger
-	In     io.Reader
-	Out    io.Writer
-	Client *client.Client
+// Config is what this package reads. It never sees the process-wide
+// config.Config: the CLI maps the global value onto this type at assembly time.
+type Config struct {
+	Transport string // "stdio" | "http"
+	Host      string
+	Port      int
+}
+
+// Server is the whole web surface: the mcp-go server, the health probes, and
+// the transport that serves them. One value holds the state the free-function
+// form threaded through parameters, so a second Run in one test binary cannot
+// observe the first's flags.
+type Server struct {
+	cfg    Config
+	log    *slog.Logger
+	client *client.Client
+	mcp    *mcpgo.MCPServer
+	health *Health
 }
 
 // New builds the MCP server and registers the tools this build ships: one
@@ -37,7 +44,7 @@ type Deps struct {
 //
 // The import is aliased mcpgo because this package is itself named mcpserver:
 // calling mcpserver.NewMCPServer inside package mcpserver reads like a self-call.
-func New(deps Deps) *mcpgo.MCPServer {
+func New(cfg Config, log *slog.Logger, client *client.Client) *Server {
 	s := mcpgo.NewMCPServer(
 		"mcp-opensearch",
 		buildinfo.Version,
@@ -56,8 +63,29 @@ func New(deps Deps) *mcpgo.MCPServer {
 		// than letting it fall back to slog.Default(), which ignores --log-level
 		// and --log-format. nil is safe: the library treats it as "no request
 		// logger" instead of installing a default.
-		mcpgo.WithLogger(deps.Log),
+		mcpgo.WithLogger(log),
+		// The metric counters are fed by the package singleton's hooks; the same
+		// set is served at /metrics by the HTTP transport.
+		mcpgo.WithHooks(metrics.Hooks()),
 	)
-	indices.Register(s, indices.Deps{Client: deps.Client})
-	return s
+	tools.Register(s, client)
+	return &Server{cfg: cfg, log: log, client: client, mcp: s, health: &Health{}}
+}
+
+// Run serves the MCP server over the configured transport and blocks until ctx
+// is cancelled or the transport fails. A cancelled context is the normal
+// shutdown path, so it returns nil; only a startup or serve failure is an error.
+func (s *Server) Run(ctx context.Context) error {
+	switch s.cfg.Transport {
+	case "stdio":
+		return s.serveStdio(ctx)
+	case "http":
+		return s.serveHTTP(ctx)
+	default:
+		// Unreachable through the CLI -- config.Validate rejects the same value
+		// first -- but Run is also called directly, and a transport with no
+		// implementation is a programming error worth naming rather than a
+		// silent no-op. Wording matches validate.go so the two never disagree.
+		return fmt.Errorf("unknown transport %q: want stdio or http", s.cfg.Transport)
+	}
 }
