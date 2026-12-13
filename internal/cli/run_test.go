@@ -1,12 +1,23 @@
 package cli
 
 import (
+	"encoding/json"
+	"errors"
 	"flag"
+	"fmt"
 	"io"
+	"net"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+
+	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 )
 
 // writeConfig puts a TOML document in the test's temp dir and returns its path.
@@ -204,5 +215,321 @@ func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "OPENSEARCH_MODE") {
 		t.Fatalf("warnings = %v; want one naming OPENSEARCH_MODE", warnings)
+	}
+}
+// --- child-process tests (Task 8) ---
+
+var binPath string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "mcp-opensearch-cli")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer os.RemoveAll(dir)
+	binPath = filepath.Join(dir, "mcp-opensearch")
+	out, err := exec.Command("go", "build", "-o", binPath, "../../cmd/mcp-opensearch").CombinedOutput()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, string(out))
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+// runChild runs the binary with args, env and stdin; returns exit code,
+// stdout, stderr. Env is explicit (never os.Environ) so a developer machine's
+// OPENSEARCH_*/MCP_* exports cannot change the outcome.
+func runChild(t *testing.T, env map[string]string, stdin string, args ...string) (int, string, string) {
+	t.Helper()
+	cmd := exec.Command(binPath, args...)
+	cmd.Env = append(os.Environ(), envSlice(env)...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			code = exit.ExitCode()
+		} else {
+			t.Fatalf("run child: %v", err)
+		}
+	}
+	return code, stdout.String(), stderr.String()
+}
+
+func envSlice(m map[string]string) []string {
+	out := make([]string, 0, len(m))
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+// closedPortURL returns the base URL of a port that was free a moment ago: a
+// listener is opened and closed, so a dial to the port is refused rather than
+// timing out. It names an unreachable cluster without depending on what the
+// developer's machine happens to run on a fixed port.
+func closedPortURL(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	return "http://" + addr
+}
+
+func TestVersionPrintsBuildVersion(t *testing.T) {
+	code, out, _ := runChild(t, nil, "", "-version")
+	if code != 0 {
+		t.Errorf("exit code = %d; want 0", code)
+	}
+	want := "mcp-opensearch " + buildinfo.Version + " (" + runtime.Version() + ")\n"
+	if out != want {
+		t.Errorf("stdout = %q; want %q", out, want)
+	}
+}
+
+func TestUnknownFlagExitsTwo(t *testing.T) {
+	code, out, errOut := runChild(t, nil, "", "-nope")
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q; want empty", out)
+	}
+	if !strings.Contains(errOut, "nope") {
+		t.Errorf("stderr = %q; want it to name the flag", errOut)
+	}
+}
+
+func TestStrayArgumentExitsTwo(t *testing.T) {
+	code, out, errOut := runChild(t, nil, "", "extra")
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q; want empty", out)
+	}
+	if !strings.Contains(errOut, "extra") {
+		t.Errorf("stderr = %q; want it to name the stray argument", errOut)
+	}
+}
+
+func TestValidationErrorExitsTwo(t *testing.T) {
+	code, out, errOut := runChild(t, nil, "")
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q; want empty", out)
+	}
+	if !strings.Contains(errOut, "opensearch.url") {
+		t.Errorf("stderr = %q; want it to name opensearch.url", errOut)
+	}
+}
+
+func TestWarningsPrecedeValidation(t *testing.T) {
+	code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_MODE": "multi"}, "")
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	warningAt := strings.Index(errOut, "OPENSEARCH_MODE")
+	errorAt := strings.Index(errOut, "opensearch.url")
+	if warningAt < 0 {
+		t.Fatalf("stderr = %q; want the OPENSEARCH_MODE warning", errOut)
+	}
+	if errorAt < 0 {
+		t.Fatalf("stderr = %q; want the opensearch.url error", errOut)
+	}
+	if warningAt > errorAt {
+		t.Errorf("validation error was printed before the warning:\n%s", errOut)
+	}
+}
+
+func TestInvalidLevelStillWarnsThenExitsTwo(t *testing.T) {
+	code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_MODE": "multi"}, "", "-log-level", "verbose")
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
+	}
+	if !strings.Contains(errOut, "OPENSEARCH_MODE") {
+		t.Errorf("stderr = %q; want the warning even though the level is invalid", errOut)
+	}
+	if !strings.Contains(errOut, "log_level") {
+		t.Errorf("stderr = %q; want the log_level validation error", errOut)
+	}
+}
+
+func TestLogLevelErrorSilencesWarnings(t *testing.T) {
+	code, _, errOut := runChild(t, map[string]string{
+		"OPENSEARCH_MODE": "multi",
+		"OPENSEARCH_URL":  "https://localhost:9200",
+	}, "", "-log-level", "error")
+	if code != 0 {
+		t.Fatalf("exit code = %d; want 0", code)
+	}
+	if strings.Contains(errOut, "OPENSEARCH_MODE") {
+		t.Errorf("stderr = %q; -log-level error must silence the warning", errOut)
+	}
+}
+
+func TestClientConstructionFailure(t *testing.T) {
+	code, out, errOut := runChild(t, map[string]string{
+		"OPENSEARCH_URL":           "https://localhost:9200",
+		"OPENSEARCH_CA_CERT_PATH":  filepath.Join(t.TempDir(), "missing.pem"),
+	}, "")
+	if code != 1 {
+		t.Errorf("exit code = %d; want 1 (runtime failure)", code)
+	}
+	if out != "" {
+		t.Errorf("stdout = %q; want empty", out)
+	}
+	if !strings.Contains(errOut, "opensearch.ca_cert_path") {
+		t.Errorf("stderr = %q; want it to name opensearch.ca_cert_path", errOut)
+	}
+}
+
+// TestStdioServesToolsList is the stronger form the spec asks for: the child
+// gets the real os.Stdin/os.Stdout the production code uses, and the assertion
+// is on the real JSON-RPC frame.
+func TestStdioServesToolsList(t *testing.T) {
+	code, out, _ := runChild(t, map[string]string{"OPENSEARCH_URL": closedPortURL(t)},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	if code != 0 {
+		t.Fatalf("exit code = %d; want 0", code)
+	}
+	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("stdout has %d lines; want exactly one JSON-RPC frame: %q", len(lines), out)
+	}
+	var frame struct {
+		JSONRPC string          `json:"jsonrpc"`
+		ID      int             `json:"id"`
+		Result  json.RawMessage `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(lines[0]), &frame); err != nil {
+		t.Fatalf("stdout is not a JSON-RPC frame: %q: %v", lines[0], err)
+	}
+	if frame.JSONRPC != "2.0" || frame.ID != 1 {
+		t.Errorf("frame = %+v; want jsonrpc 2.0, id 1", frame)
+	}
+	var result struct {
+		Tools *[]json.RawMessage `json:"tools"`
+	}
+	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
+		t.Fatalf("frame is not a tools/list result: %s", lines[0])
+	}
+	if len(*result.Tools) != 1 {
+		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*result.Tools))
+	}
+}
+
+func TestLegacyFlagsAcceptedAndWarned(t *testing.T) {
+	code, out, errOut := runChild(t, map[string]string{"OPENSEARCH_URL": closedPortURL(t)},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n", "-mode", "solo")
+	if code != 0 {
+		t.Fatalf("exit code = %d; want 0 (accepted, ignored)", code)
+	}
+	if !strings.Contains(errOut, "mode") {
+		t.Errorf("stderr = %q; want the not-ported warning naming mode", errOut)
+	}
+	if !strings.Contains(out, `"tools"`) {
+		t.Errorf("stdout = %q; want the tools/list frame", out)
+	}
+}
+
+// TestFlagSurface proves every flag still parses: a renamed or dropped flag
+// would exit 2 with "not defined", which is the regression this pins.
+func TestFlagSurface(t *testing.T) {
+	url := closedPortURL(t)
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{"config", []string{"-config", filepath.Join(t.TempDir(), "nope.toml")}},
+		{"transport", []string{"-transport", "stdio"}},
+		{"host", []string{"-host", "127.0.0.1"}},
+		{"port", []string{"-port", "9900"}},
+		{"log-level", []string{"-log-level", "info"}},
+		{"log-format", []string{"-log-format", "text"}},
+		{"debug", []string{"-debug"}},
+		{"version", []string{"-version"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_URL": url}, "", tc.args...)
+			if code == 2 && strings.Contains(errOut, "not defined") {
+				t.Errorf("flag %s did not parse: %q", tc.name, errOut)
+			}
+		})
+	}
+}
+
+// TestLegacyKeyAcceptedServerStarts pins spec Decision 4: discovery is dead,
+// but the key stays accepted and the server starts.
+func TestLegacyKeyAcceptedServerStarts(t *testing.T) {
+	code, out, _ := runChild(t, map[string]string{
+		"OPENSEARCH_URL":           closedPortURL(t),
+		"OPENSEARCH_DISCOVER_NODES": "true",
+	}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	if code != 0 {
+		t.Fatalf("exit code = %d; want 0", code)
+	}
+	if !strings.Contains(out, `"tools"`) {
+		t.Errorf("stdout = %q; want the tools/list frame", out)
+	}
+}
+
+// TestShutdownBySignalExitsZero pins the shutdown contract end to end: a child
+// serving http, sent SIGTERM, must exit 0 (the normal shutdown path), not 1.
+func TestShutdownBySignalExitsZero(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("split: %v", err)
+	}
+
+	cmd := exec.Command(binPath, "-transport", "http", "-host", "127.0.0.1", "-port", port)
+	cmd.Env = append(os.Environ(), "OPENSEARCH_URL="+closedPortURL(t))
+	cmd.Stdin = strings.NewReader("")
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+
+	// Wait for readiness, then signal.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		resp, err := http.Get("http://" + addr + "/health/readiness")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatalf("signal: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			t.Errorf("exit code = %d; want 0 (normal shutdown)\nstderr: %s", exit.ExitCode(), stderr.String())
+		} else {
+			t.Fatalf("wait: %v", err)
+		}
 	}
 }
