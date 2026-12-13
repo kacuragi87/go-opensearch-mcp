@@ -97,3 +97,8 @@ func Hooks() *mcpgo.Hooks {
 // on a counter must start from an empty one; this is the only mutable state in
 // the package and it exists for exactly that.
 func resetSet() { set = vm.NewSet() }
+
+// ResetForTest is resetSet exported for tests in other packages (the mcpserver
+// end-to-end metrics test). It exists only because the set is a package-level
+// singleton; production code never calls it.
+func ResetForTest() { resetSet() }

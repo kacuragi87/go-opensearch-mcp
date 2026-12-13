@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
 )
 
 func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
@@ -116,6 +118,86 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	// does when it is done, and it is the only side that knows it is done.
 	tr.CloseIdleConnections()
 
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not shut down after cancel")
+	}
+}
+
+// TestHTTPTransportServesMetricsEndToEnd pins the spec's end-to-end metrics
+// contract: an initialize + tools/list over /mcp makes the counters appear at
+// /metrics on the SAME port. A hooks-mounted-but-counter-never-visible bug
+// would pass every unit-level assertion and fail only here.
+func TestHTTPTransportServesMetricsEndToEnd(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	metrics.ResetForTest()
+
+	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr)}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- New(cfg, logging.New(nil, "error", "text"), nil).Run(ctx) }()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	base := "http://" + addr
+
+	waitFor(t, 2*time.Second, func() bool {
+		resp, err := client.Get(base + "/health/readiness")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+
+	// initialize, then tools/list: both fire hooks the counters read.
+	for _, body := range []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+	} {
+		resp, err := client.Post(base+"/mcp", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("post: %v", err)
+		}
+		resp.Body.Close()
+	}
+
+	resp, err := client.Get(base + "/metrics")
+	if err != nil {
+		t.Fatalf("get /metrics: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /metrics status = %d; want 200", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /metrics: %v", err)
+	}
+	text := string(body)
+	for _, want := range []string{
+		`mcp_opensearch_initialize_total{client_name="test",client_version="1.0"} 1`,
+		"mcp_opensearch_list_tools_total 1",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("/metrics does not contain %q:\n%s", want, text)
+		}
+	}
+
+	tr.CloseIdleConnections()
 	cancel()
 	select {
 	case err := <-done:
