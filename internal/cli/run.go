@@ -98,7 +98,7 @@ func Run(ctx context.Context, args []string) int {
 	//
 	// New makes no request, so an unreachable cluster cannot fail or delay
 	// startup here; readiness is not gated on the cluster answering.
-	c, err := client.New(cfg.OpenSearch)
+	c, err := client.New(cfg.OpenSearch, log)
 	if err != nil {
 		logging.StartupFailed(log, err)
 		return 1 // a runtime failure, not a usage error

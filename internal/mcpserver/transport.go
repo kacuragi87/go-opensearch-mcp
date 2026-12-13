@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
@@ -68,7 +67,7 @@ func (s *Server) serveHTTP(ctx context.Context) error {
 		mcpgo.WithStreamableHTTPLogger(s.log),
 	)
 	mux.Handle("/mcp", handler)
-	mux.Handle("/metrics", metrics.Handler())
+	mux.Handle("/metrics", s.metrics.Handler())
 
 	// No Addr: it is dead weight once a listener exists, and it invites a later
 	// ListenAndServe that would bind a second time.

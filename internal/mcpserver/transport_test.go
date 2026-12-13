@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
 )
 
 func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
@@ -140,8 +139,6 @@ func TestHTTPTransportServesMetricsEndToEnd(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	_ = ln.Close()
-
-	metrics.ResetForTest()
 
 	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr)}
 	ctx, cancel := context.WithCancel(context.Background())

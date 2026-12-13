@@ -232,10 +232,10 @@ func TestStartupFailedRecordsTheError(t *testing.T) {
 }
 
 // TestEventTypeIsAlwaysPresent pins the invariant the spec states and every
-// dashboard depends on: the three events are distinguishable by this field
+// dashboard depends on: the four events are distinguishable by this field
 // alone. The per-event tests above assert the same field with their other
-// attributes; this table is here so the three values are visible in one place,
-// and so adding a fourth event means touching one list rather than guessing
+// attributes; this table is here so the values are visible in one place,
+// and so adding a fifth event means touching one list rather than guessing
 // where to add a test.
 func TestEventTypeIsAlwaysPresent(t *testing.T) {
 	for _, tc := range []struct {
@@ -258,6 +258,13 @@ func TestEventTypeIsAlwaysPresent(t *testing.T) {
 			emit: func(b *bytes.Buffer) { StartupFailed(New(b, "info", "json"), errors.New("x")) },
 			want: "startup_error",
 		},
+		{
+			name: "opensearch request",
+			emit: func(b *bytes.Buffer) {
+				RequestDone(New(b, "info", "json"), "GET", "/_cat/indices", 200, time.Millisecond, 100, nil)
+			},
+			want: "opensearch_request",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
@@ -266,5 +273,64 @@ func TestEventTypeIsAlwaysPresent(t *testing.T) {
 				t.Errorf("event_type = %v; want %q", m["event_type"], tc.want)
 			}
 		})
+	}
+}
+
+// TestRequestDoneRecordsSuccess pins the opensearch_request event on success:
+// level info, method, endpoint, status_code, duration_ms, response_size, and no
+// error field.
+func TestRequestDoneRecordsSuccess(t *testing.T) {
+	var buf bytes.Buffer
+	RequestDone(New(&buf, "info", "json"), "GET", "/_cat/indices", 200, 1500*time.Microsecond, 1024, nil)
+
+	m := decodeLine(t, &buf)
+	if m["event_type"] != "opensearch_request" {
+		t.Errorf("event_type = %v", m["event_type"])
+	}
+	if m["level"] != "INFO" {
+		t.Errorf("level = %v; want INFO", m["level"])
+	}
+	if m["http_method"] != "GET" {
+		t.Errorf("http_method = %v", m["http_method"])
+	}
+	if m["endpoint"] != "/_cat/indices" {
+		t.Errorf("endpoint = %v", m["endpoint"])
+	}
+	if m["status_code"] != float64(200) {
+		t.Errorf("status_code = %v; want 200", m["status_code"])
+	}
+	if got, ok := m["duration_ms"].(float64); !ok || got != 1.5 {
+		t.Errorf("duration_ms = %v; want 1.5", m["duration_ms"])
+	}
+	if m["response_size"] != float64(1024) {
+		t.Errorf("response_size = %v; want 1024", m["response_size"])
+	}
+	if _, present := m["error"]; present {
+		t.Errorf("error must be absent on success: %v", m)
+	}
+}
+
+// TestRequestDoneRecordsError pins the opensearch_request event on failure:
+// level error, the error field present, status_code and response_size omitted
+// when zero (no response received).
+func TestRequestDoneRecordsError(t *testing.T) {
+	var buf bytes.Buffer
+	RequestDone(New(&buf, "info", "json"), "POST", "/_search", 0, time.Millisecond, 0, errors.New("connection refused"))
+
+	m := decodeLine(t, &buf)
+	if m["event_type"] != "opensearch_request" {
+		t.Errorf("event_type = %v", m["event_type"])
+	}
+	if m["level"] != "ERROR" {
+		t.Errorf("level = %v; want ERROR", m["level"])
+	}
+	if m["error"] != "connection refused" {
+		t.Errorf("error = %v; want the error text", m["error"])
+	}
+	if _, present := m["status_code"]; present {
+		t.Errorf("status_code must be absent when 0: %v", m)
+	}
+	if _, present := m["response_size"]; present {
+		t.Errorf("response_size must be absent when 0: %v", m)
 	}
 }

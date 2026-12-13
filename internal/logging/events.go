@@ -17,9 +17,10 @@ import (
 // would produce a record no dashboard matches, which looks exactly like the
 // event never firing.
 const (
-	eventToolCall     = "tool_call"
-	eventConfigLoaded = "config_loaded"
-	eventStartupError = "startup_error"
+	eventToolCall      = "tool_call"
+	eventConfigLoaded  = "config_loaded"
+	eventStartupError  = "startup_error"
+	eventOpenSearchReq = "opensearch_request"
 )
 
 // ToolCalled records one finished tool call: which tool, how long it took, and
@@ -73,4 +74,34 @@ func StartupFailed(log *slog.Logger, err error) {
 		slog.String("event_type", eventStartupError),
 		slog.String("error", err.Error()),
 	}...)
+}
+
+// RequestDone records one OpenSearch HTTP request: the method, endpoint, status
+// code, duration, response size, and the error when the request failed. A nil
+// err omits the error field entirely; status_code and response_size are omitted
+// when zero (no response received, or size unknown).
+//
+// This mirrors the Python opensearch_request event: level is info on success,
+// error on failure. duration_ms is fractional, matching ToolCalled.
+func RequestDone(log *slog.Logger, method, endpoint string, statusCode int, duration time.Duration, size int64, err error) {
+	attrs := []slog.Attr{
+		slog.String("event_type", eventOpenSearchReq),
+		slog.String("http_method", method),
+		slog.String("endpoint", endpoint),
+		slog.Float64("duration_ms", float64(duration)/float64(time.Millisecond)),
+	}
+	if statusCode > 0 {
+		attrs = append(attrs, slog.Int("status_code", statusCode))
+	}
+	if size > 0 {
+		attrs = append(attrs, slog.Int64("response_size", size))
+	}
+	level := slog.LevelInfo
+	msg := "opensearch request"
+	if err != nil {
+		attrs = append(attrs, slog.String("error", err.Error()))
+		level = slog.LevelError
+		msg = "opensearch request failed"
+	}
+	log.LogAttrs(context.Background(), level, msg, attrs...)
 }

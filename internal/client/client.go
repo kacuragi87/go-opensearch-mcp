@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"time"
@@ -22,6 +23,10 @@ import (
 // typed-error contract; callers get SDK responses from the domain methods.
 type Client struct {
 	api *opensearchapi.Client
+
+	// logResponseBody is carried from Config so the logger adapter can decide
+	// whether to duplicate the response body for size measurement.
+	logResponseBody bool
 
 	// versionMu guards the version cache. version is nil until a probe succeeds,
 	// and versionWait is non-nil only while a probe is in flight; both invariants
@@ -47,9 +52,16 @@ type Config struct {
 	SSLVerify     bool          `toml:"ssl_verify"`
 	CACertPath    string        `toml:"ca_cert_path"`
 	Timeout       time.Duration `toml:"timeout"`
+	// LogResponseBody enables duplicating the response body in the opensearch_request
+	// log record, so response_size is measured. Off by default: duplicating every
+	// body costs memory and CPU on large responses. When off, response_size is
+	// omitted from the log record.
+	LogResponseBody bool `toml:"log_response_body"`
 }
 
-// New builds the SDK client from cfg.
+// New builds the SDK client from cfg and log. log emits an opensearch_request
+// record for every HTTP round-trip the SDK makes (success and failure); a nil
+// log disables that logging.
 //
 // Auth: Username and Password are handed to the SDK as-is, and suppressed
 // entirely when NoAuth is set — the SDK has no no_auth mode and would send an
@@ -57,7 +69,7 @@ type Config struct {
 //
 // TLS: ssl_verify and ca_cert_path map onto the SDK's own InsecureSkipVerify
 // and CACert; there is no custom transport here.
-func New(cfg Config) (*Client, error) {
+func New(cfg Config, log *slog.Logger) (*Client, error) {
 	if len(cfg.URL) == 0 {
 		return nil, fmt.Errorf("opensearch.url: at least one cluster URL is required")
 	}
@@ -100,6 +112,11 @@ func New(cfg Config) (*Client, error) {
 			// discovery on its own. Discovery is not wired yet (see
 			// DiscoverNodes above), so it stays pinned off.
 			DiscoverNodesOnStart: &noDiscovery,
+			// The SDK calls Logger.LogRoundTrip on every HTTP request (success
+			// and failure); the adapter emits an opensearch_request record
+			// through the package's own logger. logResponseBody controls whether
+			// the response body is duplicated for size measurement.
+			Logger: &slogLogger{log: log, responseBody: cfg.LogResponseBody},
 		},
 	})
 	if err != nil {
@@ -107,7 +124,8 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	return &Client{
-		api: api,
+		api:             api,
+		logResponseBody: cfg.LogResponseBody,
 	}, nil
 }
 

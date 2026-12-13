@@ -52,14 +52,15 @@ func Load(path string) (Config, error) {
 	shadow := configShadow{
 		Server: cfg.Server,
 		OpenSearch: openSearchShadow{
-			URL:           cfg.OpenSearch.URL,
-			DiscoverNodes: cfg.OpenSearch.DiscoverNodes,
-			Username:      cfg.OpenSearch.Username,
-			Password:      cfg.OpenSearch.Password,
-			NoAuth:        cfg.OpenSearch.NoAuth,
-			SSLVerify:     cfg.OpenSearch.SSLVerify,
-			CACertPath:    cfg.OpenSearch.CACertPath,
-			Timeout:       tomlutil.Duration(cfg.OpenSearch.Timeout),
+			URL:             cfg.OpenSearch.URL,
+			DiscoverNodes:   cfg.OpenSearch.DiscoverNodes,
+			Username:        cfg.OpenSearch.Username,
+			Password:        cfg.OpenSearch.Password,
+			NoAuth:          cfg.OpenSearch.NoAuth,
+			SSLVerify:       cfg.OpenSearch.SSLVerify,
+			CACertPath:      cfg.OpenSearch.CACertPath,
+			Timeout:         tomlutil.Duration(cfg.OpenSearch.Timeout),
+			LogResponseBody: cfg.OpenSearch.LogResponseBody,
 		},
 		Tools: cfg.Tools,
 	}
@@ -70,14 +71,15 @@ func Load(path string) (Config, error) {
 	cfg.Server = shadow.Server
 	cfg.Tools = shadow.Tools
 	cfg.OpenSearch = client.Config{
-		URL:           shadow.OpenSearch.URL,
-		DiscoverNodes: shadow.OpenSearch.DiscoverNodes,
-		Username:      shadow.OpenSearch.Username,
-		Password:      shadow.OpenSearch.Password,
-		NoAuth:        shadow.OpenSearch.NoAuth,
-		SSLVerify:     shadow.OpenSearch.SSLVerify,
-		CACertPath:    shadow.OpenSearch.CACertPath,
-		Timeout:       time.Duration(shadow.OpenSearch.Timeout),
+		URL:             shadow.OpenSearch.URL,
+		DiscoverNodes:   shadow.OpenSearch.DiscoverNodes,
+		Username:        shadow.OpenSearch.Username,
+		Password:        shadow.OpenSearch.Password,
+		NoAuth:          shadow.OpenSearch.NoAuth,
+		SSLVerify:       shadow.OpenSearch.SSLVerify,
+		CACertPath:      shadow.OpenSearch.CACertPath,
+		Timeout:         time.Duration(shadow.OpenSearch.Timeout),
+		LogResponseBody: shadow.OpenSearch.LogResponseBody,
 	}
 	return cfg, nil
 }
@@ -94,12 +96,13 @@ type configShadow struct {
 // quoted TOML duration decodes. Field names and toml tags must stay in sync with
 // client.Config — a rename there without a rename here silently drops the value.
 type openSearchShadow struct {
-	URL           []string          `toml:"url"`
-	DiscoverNodes bool              `toml:"discover_nodes"`
-	Username      string            `toml:"username"`
-	Password      string            `toml:"password"`
-	NoAuth        bool              `toml:"no_auth"`
-	SSLVerify     bool              `toml:"ssl_verify"`
-	CACertPath    string            `toml:"ca_cert_path"`
-	Timeout       tomlutil.Duration `toml:"timeout"`
+	URL             []string          `toml:"url"`
+	DiscoverNodes   bool              `toml:"discover_nodes"`
+	Username        string            `toml:"username"`
+	Password        string            `toml:"password"`
+	NoAuth          bool              `toml:"no_auth"`
+	SSLVerify       bool              `toml:"ssl_verify"`
+	CACertPath      string            `toml:"ca_cert_path"`
+	Timeout         tomlutil.Duration `toml:"timeout"`
+	LogResponseBody bool              `toml:"log_response_body"`
 }

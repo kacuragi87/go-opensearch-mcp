@@ -155,6 +155,7 @@ func envBindings() []envBinding {
 			c.OpenSearch.Timeout = v
 			return nil
 		}},
+		{key: "OPENSEARCH_LOG_RESPONSE_BODY", apply: setBool(func(c *Config) *bool { return &c.OpenSearch.LogResponseBody })},
 		{key: envAllowWrite, alias: envAllowWriteAlias, apply: setBool(func(c *Config) *bool { return &c.Tools.AllowWrite })},
 		{key: "OPENSEARCH_ENABLED_TOOLS", apply: func(c *Config, raw string) error {
 			c.Tools.EnabledTools = splitList(raw)

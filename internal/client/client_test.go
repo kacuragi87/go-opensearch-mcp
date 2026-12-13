@@ -34,7 +34,7 @@ func newTestClient(t *testing.T, rawURL string, tweak func(*Config)) *Client {
 	if tweak != nil {
 		tweak(&cfg)
 	}
-	c, err := New(cfg)
+	c, err := New(cfg, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -43,7 +43,7 @@ func newTestClient(t *testing.T, rawURL string, tweak func(*Config)) *Client {
 }
 
 func TestNewRejectsEmptyURLs(t *testing.T) {
-	if _, err := New(Config{}); err == nil || !strings.Contains(err.Error(), "opensearch.url") {
+	if _, err := New(Config{}, nil); err == nil || !strings.Contains(err.Error(), "opensearch.url") {
 		t.Fatalf("New with no URLs: err = %v; want an error naming opensearch.url", err)
 	}
 }
@@ -203,13 +203,13 @@ func TestCACertPathWithJunkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The SDK rejects a CA bundle it cannot parse when it builds the transport.
-	if _, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: path}); err == nil {
+	if _, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: path}, nil); err == nil {
 		t.Fatal("New accepted a CA file that is not a certificate")
 	}
 }
 
 func TestMissingCACertFileIsRejected(t *testing.T) {
-	_, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: filepath.Join(t.TempDir(), "absent.crt")})
+	_, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: filepath.Join(t.TempDir(), "absent.crt")}, nil)
 	if err == nil || !strings.Contains(err.Error(), "ca_cert_path") {
 		t.Fatalf("want a ca_cert_path error, got %v", err)
 	}
