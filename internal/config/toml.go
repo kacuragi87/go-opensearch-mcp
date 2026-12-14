@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/tomlutil"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/config/tomlutil"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
