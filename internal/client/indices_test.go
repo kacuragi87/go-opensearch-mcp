@@ -34,7 +34,9 @@ func TestIndicesWrappers(t *testing.T) {
 			// joins Index + "_stats" + Metric), matching the Python client's
 			// indices.stats(index=..., metric=...) call.
 			name: "IndexStatsRaw", path: "/my-index/_stats/search,indexing", method: http.MethodGet,
-			run:  func(c *Client) ([]byte, error) { return c.IndexStatsRaw(context.Background(), "my-index", "search,indexing") },
+			run: func(c *Client) ([]byte, error) {
+				return c.IndexStatsRaw(context.Background(), "my-index", "search,indexing")
+			},
 			want: `{"_all":{"primaries":{"docs":{"count":2}}}}`,
 		},
 		{
