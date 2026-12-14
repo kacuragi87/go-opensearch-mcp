@@ -76,7 +76,7 @@ The image is built by testcontainers (`WithDockerfile`), not by a separate
 ### Testcontainers network
 
 - One Docker network created via `network.New(ctx)` (testcontainers-go).
-- OpenSearch container: `Run(ctx, "opensearchproject/opensearch:2", WithEnv(...),
+- OpenSearch container: `Run(ctx, "opensearchproject/opensearch:2.19.0", WithEnv(...),
   WithExposedPorts("9200"), WithWaitStrategy(wait.ForHTTP("/")),
   network.WithNetwork(aliases, nw))` — alias `opensearch`.
 - Server container: `Run(ctx, "", WithDockerfile(FromDockerfile{Context: ".",
