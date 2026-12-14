@@ -1,339 +1,243 @@
 package e2e
 
 import (
-	"bufio"
-	"encoding/json"
+	"context"
 	"fmt"
 	"io"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"net"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	mcpclient "github.com/mark3labs/mcp-go/client"
+	mcp "github.com/mark3labs/mcp-go/mcp"
+	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/network"
+	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// binPath is the child binary built once by TestMain.
-var binPath string
-
-func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "mcp-opensearch-e2e")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	binPath = filepath.Join(dir, "mcp-opensearch")
-	out, err := exec.Command("go", "build", "-o", binPath, "../../cmd/mcp-opensearch").CombinedOutput()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, string(out))
-		os.Exit(1)
-	}
-	code := m.Run()
-	os.RemoveAll(dir)
-	os.Exit(code)
-}
-
-// hermeticEnv returns the parent environment with every config-prefix variable
-// removed, so a test's outcome does not depend on the machine.
-func hermeticEnv() []string {
-	out := make([]string, 0, len(os.Environ()))
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(name, "OPENSEARCH_") || strings.HasPrefix(name, "MCP_") {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return out
-}
-
-// envSlice converts a map to KEY=VALUE strings for cmd.Env.
-func envSlice(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k, v := range m {
-		out = append(out, k+"="+v)
-	}
-	return out
-}
-
-// runChildStreaming runs the binary with a streaming stdin: frames are written
-// as they are needed and stdin stays open until all expected responses are
-// received. This avoids the mcp-go stdio race where EOF cancels in-flight tool
-// calls: the child must not see EOF before the workers finish.
-func runChildStreaming(t *testing.T, env map[string]string, frames []frame, want int) map[int]rpcFrame {
-	t.Helper()
-	cmd := exec.Command(binPath, frames[0].name[:0]+"-transport", "stdio")
-	// Build args: the e2e test uses default flags (stdio transport).
-	cmd.Args = append(cmd.Args, "-transport", "stdio")
-	cmd.Env = append(hermeticEnv(), envSlice(env)...)
-
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		t.Fatalf("stdin pipe: %v", err)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatalf("stdout pipe: %v", err)
-	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start child: %v", err)
-	}
-
-	// Write all frames, then keep stdin open.
-	for _, f := range frames {
-		if _, err := stdin.Write([]byte(f.line + "\n")); err != nil {
-			t.Fatalf("write frame %d: %v", f.id, err)
-		}
-	}
-
-	// Read responses until we have all of them or stdout closes.
-	scanner := newLineScanner(stdout)
-	responses := map[int]rpcFrame{}
-	deadline := time.After(30 * time.Second)
-	for len(responses) < want {
-		select {
-		case <-deadline:
-			t.Fatalf("timeout waiting for responses; got %d/%d", len(responses), want)
-		default:
-			line, ok := scanner.next()
-			if !ok {
-				break
-			}
-			if line == "" {
-				continue
-			}
-			var f rpcFrame
-			if err := json.Unmarshal([]byte(line), &f); err != nil {
-				t.Fatalf("stdout is not a JSON-RPC frame: %q: %v", line, err)
-			}
-			responses[f.ID] = f
-		}
-	}
-
-	// Close stdin so the child can exit.
-	_ = stdin.Close()
-	_ = cmd.Wait()
-
-	return responses
-}
-
-// lineScanner reads lines from an io.Reader with a timeout-safe next().
-type lineScanner struct {
-	r   *bufio.Reader
-	ch  chan string
-	done chan struct{}
-}
-
-func newLineScanner(r io.Reader) *lineScanner {
-	s := &lineScanner{r: bufio.NewReader(r), ch: make(chan string, 64), done: make(chan struct{})}
-	go func() {
-		defer close(s.ch)
-		for {
-			line, err := s.r.ReadString('\n')
-			s.ch <- strings.TrimSuffix(line, "\n")
-			if err != nil {
-				return
-			}
-		}
-	}()
-	return s
-}
-
-func (s *lineScanner) next() (string, bool) {
-	line, ok := <-s.ch
-	return line, ok
-}
-
-// rpcFrame is one JSON-RPC response frame.
-type rpcFrame struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      int             `json:"id"`
-	Result  json.RawMessage `json:"result"`
-	Error   json.RawMessage `json:"error"`
-}
-
-// TestE2EIndicesGroup is the end-to-end smoke test for the indices group:
-// seed the dev index, start the binary, drive the full MCP cycle over stdio
-// (initialize → tools/list → tools/call × 8), and verify every tool answers
-// through the real transport. Gated on IT_OPENSEARCH_URL; skips when unset so
-// `go test ./...` stays green without Docker.
+// TestE2EIndicesGroup is the project's first end-to-end test: testcontainers
+// starts OpenSearch, a Dockerfile-built server container runs the MCP server,
+// and the mcp-go client drives a full MCP session (initialize → tools/list →
+// tools/call × 8) over streamable HTTP, asserting every indices-group tool.
+//
+// Gated on Docker availability: skips when the Docker daemon is unreachable so
+// `go test ./...` stays green without it.
 func TestE2EIndicesGroup(t *testing.T) {
-	url := os.Getenv("IT_OPENSEARCH_URL")
-	if url == "" {
-		t.Skip("IT_OPENSEARCH_URL not set; skipping e2e test")
+	if !dockerAvailable(t) {
+		t.Skip("Docker not available; skipping e2e test")
 	}
 
-	// Seed the dev index from the full fixture.
-	n := seedDevIndex(t, url, "../../tests/testdata/registry-servers.csv")
-	if n == 0 {
-		t.Skip("fixture seeded 0 docs; skipping")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	// 1. Network — both containers join one testcontainers Docker network.
+	nw, err := network.New(ctx)
+	if err != nil {
+		t.Fatalf("create network: %v", err)
+	}
+	testcontainers.CleanupNetwork(t, nw)
+
+	// 2. OpenSearch container.
+	osC, err := testcontainers.Run(ctx, "opensearchproject/opensearch:2",
+		testcontainers.WithEnv(map[string]string{
+			"discovery.type":                    "single-node",
+			"plugins.security.disabled":         "true",
+			"OPENSEARCH_INITIAL_ADMIN_PASSWORD": "Str0ng!Pass2024",
+		}),
+		testcontainers.WithExposedPorts("9200"),
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/").WithPort("9200").WithStartupTimeout(90*time.Second)),
+		network.WithNetwork([]string{"opensearch"}, nw),
+	)
+	if err != nil {
+		t.Fatalf("run opensearch: %v", err)
+	}
+	testcontainers.CleanupContainer(t, osC)
+
+	// 3. Seed the dev index from the full fixture.
+	osURL, err := osC.PortEndpoint(ctx, "9200", "http")
+	if err != nil {
+		t.Fatalf("opensearch endpoint: %v", err)
+	}
+	seedDevIndex(t, osURL, "../../tests/testdata/registry-servers.csv")
+
+	// 4. Server container — built from the repo's Dockerfile.
+	srvC, err := testcontainers.Run(ctx, "",
+		testcontainers.WithDockerfile(testcontainers.FromDockerfile{
+			Context:   "../..",
+			KeepImage: true,
+		}),
+		testcontainers.WithEnv(map[string]string{
+			"OPENSEARCH_URL": "http://opensearch:9200",
+			"MCP_TRANSPORT":  "http",
+			"MCP_HOST":       "0.0.0.0",
+			"MCP_PORT":       "9200",
+		}),
+		testcontainers.WithExposedPorts("9200"),
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/health/liveness").WithPort("9200").WithStartupTimeout(120*time.Second)),
+		network.WithNetwork([]string{"mcp-server"}, nw),
+	)
+	if err != nil {
+		t.Fatalf("run server: %v\nlogs: %s", err, containerLogs(t, srvC, ctx))
+	}
+	testcontainers.CleanupContainer(t, srvC)
+
+	// 5. MCP client over streamable HTTP.
+	srvURL, err := srvC.PortEndpoint(ctx, "9200", "http")
+	if err != nil {
+		t.Fatalf("server endpoint: %v", err)
+	}
+	client, err := mcpclient.NewStreamableHttpClient(srvURL + "/mcp")
+	if err != nil {
+		t.Fatalf("create client: %v", err)
+	}
+	defer client.Close()
+
+	if err := client.Start(ctx); err != nil {
+		t.Fatalf("client start: %v", err)
 	}
 
-	// Build all frames.
-	frames := buildFrames()
-
-	responses := runChildStreaming(t, map[string]string{"OPENSEARCH_URL": url}, frames, len(frames))
-
-	for _, f := range frames {
-		resp, ok := responses[f.id]
-		if !ok {
-			t.Fatalf("no response for frame id %d (%s)", f.id, f.name)
-		}
-		if resp.JSONRPC != "2.0" {
-			t.Errorf("frame id %d: jsonrpc = %q; want 2.0", f.id, resp.JSONRPC)
-		}
-		if len(resp.Error) > 0 {
-			t.Errorf("frame id %d (%s): error = %s", f.id, f.name, string(resp.Error))
-			continue
-		}
-		assertFrame(t, f, resp)
+	// 6. Initialize — the client negotiates the modern protocol automatically.
+	initReq := mcp.InitializeRequest{}
+	initReq.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
+	initReq.Params.ClientInfo = mcp.Implementation{Name: "e2e-test", Version: "1.0"}
+	initResult, err := client.Initialize(ctx, initReq)
+	if err != nil {
+		t.Fatalf("initialize: %v", err)
 	}
-}
-
-// frame is one request to send.
-type frame struct {
-	id   int
-	name string
-	line string
-}
-
-// buildFrames assembles the request frames: initialize, tools/list, and one
-// tools/call per indices-group tool targeting the dev index.
-func buildFrames() []frame {
-	return []frame{
-		{1, "initialize", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1.0"}}}`},
-		{2, "tools/list", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`},
-		{3, "ListIndexTool", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ListIndexTool","arguments":{"include_detail":false}}}`},
-		{4, "IndexMappingTool", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"IndexMappingTool","arguments":{"index":"dev"}}}`},
-		{5, "GetIndexInfoTool", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"GetIndexInfoTool","arguments":{"index":"dev"}}}`},
-		{6, "GetIndexStatsTool", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"GetIndexStatsTool","arguments":{"index":"dev"}}}`},
-		{7, "GetShardsTool", `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"GetShardsTool","arguments":{"index":"dev"}}}`},
-		{8, "GetSegmentsTool", `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"GetSegmentsTool","arguments":{"index":"dev"}}}`},
-		{9, "GetAllocationTool", `{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"GetAllocationTool","arguments":{}}}`},
-		{10, "SearchIndexTool", `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"SearchIndexTool","arguments":{"index":"dev","query_dsl":"{\"query\":{\"match\":{\"description\":\"agent\"}}}","size":5}}}`},
+	if initResult.ProtocolVersion == "" {
+		t.Error("initialize: empty protocolVersion")
 	}
-}
-
-// frameLines renders frames as stdin lines.
-func frameLines(frames []frame) []string {
-	lines := make([]string, len(frames))
-	for i, f := range frames {
-		lines[i] = f.line
+	if initResult.ServerInfo.Name == "" {
+		t.Error("initialize: empty serverInfo.name")
 	}
-	return lines
-}
 
-// parseFrames maps JSON-RPC response ids to frames.
-func parseFrames(t *testing.T, out string) map[int]rpcFrame {
-	t.Helper()
-	responses := map[int]rpcFrame{}
-	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
-		if line == "" {
-			continue
-		}
-		var f rpcFrame
-		if err := json.Unmarshal([]byte(line), &f); err != nil {
-			t.Fatalf("stdout is not a JSON-RPC frame: %q: %v", line, err)
-		}
-		responses[f.ID] = f
+	// 7. ListTools — assert 8 tools.
+	toolsResult, err := client.ListTools(ctx, mcp.ListToolsRequest{})
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
 	}
-	return responses
-}
+	if len(toolsResult.Tools) != 8 {
+		t.Errorf("tools/list returned %d tools; want 8", len(toolsResult.Tools))
+	}
 
-// assertFrame checks the response against the frame's expectation.
-func assertFrame(t *testing.T, f frame, resp rpcFrame) {
-	t.Helper()
-	switch f.id {
-	case 1: // initialize
-		var result struct {
-			ProtocolVersion string `json:"protocolVersion"`
-			ServerInfo      struct {
-				Name    string `json:"name"`
-				Version string `json:"version"`
-			} `json:"serverInfo"`
-		}
-		if err := json.Unmarshal(resp.Result, &result); err != nil {
-			t.Fatalf("initialize result: %v", err)
-		}
-		if result.ProtocolVersion == "" {
-			t.Errorf("initialize: empty protocolVersion")
-		}
-		if result.ServerInfo.Name == "" {
-			t.Errorf("initialize: empty serverInfo.name")
-		}
-	case 2: // tools/list
-		var result struct {
-			Tools *[]json.RawMessage `json:"tools"`
-		}
-		if err := json.Unmarshal(resp.Result, &result); err != nil || result.Tools == nil {
-			t.Fatalf("tools/list result: %v", err)
-		}
-		if len(*result.Tools) != 8 {
-			t.Errorf("tools/list returned %d tools; want 8", len(*result.Tools))
-		}
-	default: // tools/call — check the text prefix
-		var result struct {
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-			IsError bool `json:"isError"`
-		}
-		if err := json.Unmarshal(resp.Result, &result); err != nil {
-			t.Fatalf("tools/call result: %v", err)
+	// 8. CallTool × 8 — every indices-group tool.
+	callTool := func(t *testing.T, name string, args map[string]any, wantPrefix string) string {
+		t.Helper()
+		req := mcp.CallToolRequest{}
+		req.Params.Name = name
+		req.Params.Arguments = args
+		result, err := client.CallTool(ctx, req)
+		if err != nil {
+			t.Fatalf("%s: CallTool error: %v", name, err)
 		}
 		if result.IsError {
-			t.Errorf("%s: tool error", f.name)
-			return
+			text := resultText(result)
+			t.Fatalf("%s: tool error: %s", name, text)
 		}
-		if len(result.Content) == 0 {
-			t.Errorf("%s: empty content", f.name)
-			return
+		text := resultText(result)
+		if !strings.HasPrefix(text, wantPrefix) {
+			t.Errorf("%s: text = %q; want prefix %q", name, text, wantPrefix)
 		}
-		text := result.Content[0].Text
-		switch f.id {
-		case 3:
-			if !strings.HasPrefix(text, "Indices:\n") {
-				t.Errorf("%s: text = %q; want Indices: prefix", f.name, text)
+		return text
+	}
+
+	t.Run("ListIndexTool", func(t *testing.T) {
+		text := callTool(t, "ListIndexTool", map[string]any{"include_detail": false}, "Indices:\n")
+		if !strings.Contains(text, "dev") {
+			t.Errorf("ListIndexTool: text = %q; want dev in names", text)
+		}
+	})
+
+	t.Run("IndexMappingTool", func(t *testing.T) {
+		callTool(t, "IndexMappingTool", map[string]any{"index": "dev"}, "Mapping for dev:\n")
+	})
+
+	t.Run("GetIndexInfoTool", func(t *testing.T) {
+		callTool(t, "GetIndexInfoTool", map[string]any{"index": "dev"}, "Detailed information for index: dev:\n")
+	})
+
+	t.Run("GetIndexStatsTool", func(t *testing.T) {
+		callTool(t, "GetIndexStatsTool", map[string]any{"index": "dev"}, "Statistics for index: dev:\n")
+	})
+
+	t.Run("GetShardsTool", func(t *testing.T) {
+		callTool(t, "GetShardsTool", map[string]any{"index": "dev"}, "index | shard | prirep | state | docs | store | ip | node\n")
+	})
+
+	t.Run("GetSegmentsTool", func(t *testing.T) {
+		callTool(t, "GetSegmentsTool", map[string]any{"index": "dev"}, "Segment information for index: dev:\n")
+	})
+
+	t.Run("GetAllocationTool", func(t *testing.T) {
+		callTool(t, "GetAllocationTool", map[string]any{}, "Allocation information from /_cat/allocation endpoint:\n")
+	})
+
+	t.Run("SearchIndexTool", func(t *testing.T) {
+		text := callTool(t, "SearchIndexTool", map[string]any{
+			"index":     "dev",
+			"query_dsl": `{"query":{"match":{"description":"agent"}}}`,
+			"size":      5,
+		}, "Search results from dev (JSON format):\n")
+		if !strings.Contains(text, `"hits"`) {
+			t.Errorf("SearchIndexTool: text = %q; want hits in the response", text)
+		}
+	})
+}
+
+// dockerAvailable reports whether the Docker daemon is reachable. The test
+// skips when it is not, so `go test ./...` stays green without Docker.
+func dockerAvailable(t *testing.T) bool {
+	t.Helper()
+	// Try the unix socket (the default on Linux/macOS) and the TCP endpoint.
+	// A simple HTTP GET to the Docker API version endpoint is enough: if the
+	// daemon answers, it is up.
+	transports := []string{"unix:///var/run/docker.sock", "http://localhost:2375"}
+	for _, addr := range transports {
+		client := &http.Client{
+			Transport: &http.Transport{},
+			Timeout:   2 * time.Second,
+		}
+		if strings.HasPrefix(addr, "unix://") {
+			client.Transport = &http.Transport{
+				DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					var d net.Dialer
+					return d.DialContext(ctx, "unix", strings.TrimPrefix(addr, "unix://"))
+				},
 			}
-			if !strings.Contains(text, "dev") {
-				t.Errorf("%s: text = %q; want dev in names", f.name, text)
-			}
-		case 4:
-			if !strings.HasPrefix(text, "Mapping for dev:\n") {
-				t.Errorf("%s: text = %q; want Mapping for dev prefix", f.name, text)
-			}
-		case 5:
-			if !strings.HasPrefix(text, "Detailed information for index: dev:\n") {
-				t.Errorf("%s: text = %q; want detailed-information prefix", f.name, text)
-			}
-		case 6:
-			if !strings.HasPrefix(text, "Statistics for index: dev:\n") {
-				t.Errorf("%s: text = %q; want statistics prefix", f.name, text)
-			}
-		case 7:
-			if !strings.HasPrefix(text, "index | shard | prirep | state | docs | store | ip | node\n") {
-				t.Errorf("%s: text = %q; want shard-table header", f.name, text)
-			}
-		case 8:
-			if !strings.HasPrefix(text, "Segment information for index: dev:\n") {
-				t.Errorf("%s: text = %q; want segment message", f.name, text)
-			}
-		case 9:
-			if !strings.HasPrefix(text, "Allocation information from /_cat/allocation endpoint:\n") {
-				t.Errorf("%s: text = %q; want allocation message", f.name, text)
-			}
-		case 10:
-			if !strings.HasPrefix(text, "Search results from dev (JSON format):\n") {
-				t.Errorf("%s: text = %q; want JSON-format message", f.name, text)
-			}
-			// The fixture contains "agent" matches; hits.total.value must be > 0.
-			if !strings.Contains(text, `"hits"`) {
-				t.Errorf("%s: text = %q; want hits in the response", f.name, text)
-			}
+		}
+		resp, err := client.Get("http://localhost/v1.24/version")
+		if err == nil {
+			resp.Body.Close()
+			return true
 		}
 	}
+	return false
+}
+
+// resultText extracts the text from the first content item of a CallToolResult.
+func resultText(result *mcp.CallToolResult) string {
+	if len(result.Content) == 0 {
+		return ""
+	}
+	if tc, ok := result.Content[0].(mcp.TextContent); ok {
+		return tc.Text
+	}
+	return ""
+}
+
+// containerLogs returns the container's logs for error reporting.
+func containerLogs(t *testing.T, ctr testcontainers.Container, ctx context.Context) string {
+	t.Helper()
+	logs, err := ctr.Logs(ctx)
+	if err != nil {
+		return fmt.Sprintf("(logs unavailable: %v)", err)
+	}
+	defer logs.Close()
+	b, err := io.ReadAll(logs)
+	if err != nil {
+		return fmt.Sprintf("(logs unreadable: %v)", err)
+	}
+	return string(b)
 }
