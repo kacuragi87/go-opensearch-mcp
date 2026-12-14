@@ -33,13 +33,6 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.Tools.Categories["finops"].Tools[1] != "GetAllocationTool" {
 		t.Errorf("finops category = %+v", cfg.Tools.Categories["finops"])
 	}
-	if v := cfg.Tools.Overrides["SearchIndexTool"].MaxSizeLimit; v == nil || *v != 50 {
-		t.Errorf("max_size_limit = %v; want 50", v)
-	}
-	if cfg.Tools.Overrides["SearchIndexTool"].Args != nil {
-		t.Errorf("override without args must keep nil args, got %v",
-			cfg.Tools.Overrides["SearchIndexTool"].Args)
-	}
 	if v := cfg.Tools.Indices.SearchIndex.MaxSizeLimit; v == nil || *v != 20 {
 		t.Errorf("indices.search_index.max_size_limit = %v; want 20", v)
 	}
@@ -48,14 +41,6 @@ func TestLoadFullFile(t *testing.T) {
 	}
 	if cfg.OpenSearch.CACertPath != "/certs/ca.crt" {
 		t.Errorf("ca_cert_path = %q", cfg.OpenSearch.CACertPath)
-	}
-	if list := cfg.Tools.Overrides["ListIndexTool"]; list.DisplayName != "list_indices" ||
-		list.Description != "Lists indices" {
-		t.Errorf("ListIndexTool display_name/description = %q/%q",
-			list.DisplayName, list.Description)
-	}
-	if got := cfg.Tools.Overrides["ListIndexTool"].Args["index"]; got != "Index name or pattern" {
-		t.Errorf("ListIndexTool args.index = %q", got)
 	}
 	if !equalSlices(cfg.Tools.DisabledTools, []string{"GetSegmentsTool"}) {
 		t.Errorf("disabled_tools = %v", cfg.Tools.DisabledTools)
@@ -81,7 +66,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 		"ca_cert_path", "timeout",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
-		"allow_write", "tools", "display_name", "description", "args",
+		"allow_write", "tools",
 		"max_size_limit",
 	}
 	for _, key := range specKeys {

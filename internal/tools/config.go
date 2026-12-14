@@ -18,7 +18,6 @@ type Config struct {
 	DisabledToolsRegex []string            `toml:"disabled_tools_regex"`
 	AllowWrite         bool                `toml:"allow_write"`
 	Categories         map[string]Category `toml:"categories"`
-	Overrides          map[string]Override `toml:"overrides"`
 	// Indices carries the indices-domain tool configuration (per-tool blocks
 	// mapped from TOML).
 	Indices indices.Config `toml:"indices"`
@@ -28,16 +27,4 @@ type Config struct {
 // without listing every tool name.
 type Category struct {
 	Tools []string `toml:"tools"`
-}
-
-// Override renames or re-describes a built-in tool for the model that calls it.
-// The map key is the registry name, which is why overrides live in a map: tool
-// names are data, not struct fields.
-type Override struct {
-	DisplayName string            `toml:"display_name"`
-	Description string            `toml:"description"`
-	Args        map[string]string `toml:"args"`
-	// MaxSizeLimit is a pointer because 0 is a valid limit (the spec allows it)
-	// and must be distinguishable from "not set".
-	MaxSizeLimit *int `toml:"max_size_limit"`
 }

@@ -27,13 +27,5 @@ allow_write          = true
 [tools.categories.finops]
 tools = ["GetIndexStatsTool", "GetAllocationTool"]
 
-[tools.overrides.SearchIndexTool]
-max_size_limit = 50
-
-[tools.overrides.ListIndexTool]
-display_name = "list_indices"
-description  = "Lists indices"
-args.index   = "Index name or pattern"
-
 [tools.indices.search_index]
 max_size_limit = 20
