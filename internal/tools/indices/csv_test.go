@@ -1,6 +1,7 @@
 package indices
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -87,4 +88,18 @@ func contains(s, sub string) bool {
 		}
 		return false
 	})()
+}
+func TestHitsToCGBigIntInAggregations(t *testing.T) {
+	// A large epoch-millis value in aggregations must print exactly, not via
+	// float64 rounding. UseNumber in the decoder keeps it a json.Number.
+	result := map[string]any{
+		"aggregations": map[string]any{
+			"max_ts": map[string]any{"value": json.Number("1735689600123456789")},
+		},
+	}
+	got := hitsToCSV(result)
+	want := `{"max_ts":{"value":1735689600123456789}}`
+	if got != want {
+		t.Errorf("got = %q; want %q", got, want)
+	}
 }

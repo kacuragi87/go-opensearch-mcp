@@ -34,7 +34,10 @@ func toolGetIndexStatsHandler(ctx context.Context, c *client.Client, tcr mcp.Cal
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	index := tcr.GetString("index", "")
+	index, idxErr := requireIndex(tcr)
+	if idxErr != nil {
+		return idxErr, nil
+	}
 	metric := tcr.GetString("metric", "")
 
 	body, err := c.IndexStatsRaw(ctx, index, metric)

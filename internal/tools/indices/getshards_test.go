@@ -41,3 +41,10 @@ func TestGetShardsNilClientIsToolError(t *testing.T) {
 		t.Fatalf("expected tool error, got: %s", text)
 	}
 }
+func TestGetShardsMissingIndexIsToolError(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, "", "")
+	text, isErr := callShards(t, fc.client(t), map[string]any{})
+	if !isErr {
+		t.Fatalf("expected tool error for missing index, got: %s", text)
+	}
+}

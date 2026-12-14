@@ -1,8 +1,10 @@
 package indices
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
@@ -21,7 +23,7 @@ func toolSearchIndex() mcp.Tool {
 			mcp.Description("The name of the index to search in"),
 			mcp.Required(),
 		),
-		mcp.WithString("query_dsl",
+		mcp.WithAny("query_dsl",
 			mcp.Description("The search query in OpenSearch query DSL format. For keyword-type fields (mapping shows \"type\": \"keyword\"), use field name DIRECTLY - do NOT add .keyword suffix. For text-type fields with .keyword subfields, use the .keyword suffix for exact matches. For date/time range queries, MUST include \"format\" parameter (commonly \"format\": \"strict_date_optional_time||epoch_millis\"), e.g. {\"range\": {\"timestamp\": {\"gte\": \"2025-12-29T17:15:12Z\", \"lte\": \"2025-12-30T08:15:12Z\", \"format\": \"strict_date_optional_time||epoch_millis\"}}}; if using non-ISO formats, adjust \"format\" accordingly."),
 			mcp.Required(),
 		),
@@ -44,7 +46,10 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 		return mcp.NewToolResultError("no cluster client"), nil
 	}
 
-	index := tcr.GetString("index", "")
+	index, idxErr := requireIndex(tcr)
+	if idxErr != nil {
+		return idxErr, nil
+	}
 	format := strings.ToLower(tcr.GetString("format", "json"))
 	size := int(tcr.GetFloat("size", 10))
 
@@ -69,8 +74,13 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 	}
 
 	if format == "csv" {
+		// UseNumber keeps integers above 2^53 exact (Python's json.loads keeps
+		// int); a plain Unmarshal would turn them into float64 and print a
+		// rounded value.
+		dec := json.NewDecoder(bytes.NewReader(resp))
+		dec.UseNumber()
 		var result any
-		if err := json.Unmarshal(resp, &result); err != nil {
+		if err := dec.Decode(&result); err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
 		return mcp.NewToolResultText("Search results from " + index + " (CSV format):\n" + hitsToCSV(result)), nil
@@ -81,13 +91,39 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 
 // queryDSLBytes extracts query_dsl from the request arguments. The argument is
 // either a JSON string (validated first, Python validate_json_string) or an
-// object (marshalled back to JSON). GetString alone would silently drop the
-// object form, so the raw argument map is read directly.
+// object. The raw envelope is preferred: mcp-go decodes Arguments with plain
+// json.Unmarshal, so a map round-trip turns integers above 2^53 into float64
+// and silently alters epoch-millis queries; GetRawArguments preserves the exact
+// bytes. The map path is the fallback for direct in-process handler calls.
 func queryDSLBytes(tcr mcp.CallToolRequest) (json.RawMessage, error) {
+	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, err
+		}
+		q, ok := env["query_dsl"]
+		if !ok {
+			return nil, errors.New("query_dsl is required")
+		}
+		if len(q) > 0 && q[0] == '"' {
+			// String form: validate the decoded value before use.
+			var s string
+			if err := json.Unmarshal(q, &s); err != nil {
+				return nil, err
+			}
+			if err := validateJSONString(s); err != nil {
+				return nil, err
+			}
+			return json.RawMessage(s), nil
+		}
+		// Object form: byte-exact, no float round-trip.
+		return q, nil
+	}
+
 	args := tcr.GetArguments()
 	v, ok := args["query_dsl"]
 	if !ok {
-		return nil, &jsonSyntaxError{msg: "missing query_dsl", line: 0, col: 0}
+		return nil, errors.New("query_dsl is required")
 	}
 	switch q := v.(type) {
 	case string:

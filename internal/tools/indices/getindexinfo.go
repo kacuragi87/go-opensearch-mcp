@@ -32,7 +32,10 @@ func toolGetIndexInfoHandler(ctx context.Context, c *client.Client, tcr mcp.Call
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	index := tcr.GetString("index", "")
+	index, idxErr := requireIndex(tcr)
+	if idxErr != nil {
+		return idxErr, nil
+	}
 
 	body, err := c.IndexDetail(ctx, index)
 	if err != nil {

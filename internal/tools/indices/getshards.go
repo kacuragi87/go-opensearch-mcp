@@ -39,7 +39,10 @@ func toolGetShardsHandler(ctx context.Context, c *client.Client, tcr mcp.CallToo
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	index := tcr.GetString("index", "")
+	index, idxErr := requireIndex(tcr)
+	if idxErr != nil {
+		return idxErr, nil
+	}
 
 	body, err := c.CatShardsRaw(ctx, index)
 	if err != nil {

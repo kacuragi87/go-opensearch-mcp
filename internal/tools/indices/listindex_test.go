@@ -521,3 +521,26 @@ func (fc *fakeCluster) lastSearchBodyContains(s string) bool {
 	defer fc.mu.Unlock()
 	return strings.Contains(fc.lastSearchBody, s)
 }
+
+// callSearchRaw invokes the SearchIndexTool handler with the arguments delivered
+// through a real wire message, so mcp-go's CallToolParams.UnmarshalJSON runs and
+// populates both RawArguments (exact bytes) and Arguments (decoded map). This is
+// the production path; setting RawArguments manually would bypass UnmarshalJSON
+// and leave Arguments nil, which is not what a client sends.
+func callSearchRaw(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	argJSON, err := json.Marshal(args)
+	if err != nil {
+		t.Fatalf("marshal args: %v", err)
+	}
+	wire := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"SearchIndexTool","arguments":` + string(argJSON) + `}}`
+	var tcr mcp.CallToolRequest
+	if err := json.Unmarshal([]byte(wire), &tcr); err != nil {
+		t.Fatalf("unmarshal wire: %v", err)
+	}
+	res, err := toolSearchIndexHandler(context.Background(), client, tcr, defaultMaxSizeLimit)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}

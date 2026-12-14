@@ -28,7 +28,10 @@ func toolIndexMappingHandler(ctx context.Context, c *client.Client, tcr mcp.Call
 		return mcp.NewToolResultError("no cluster client"), nil
 	}
 
-	index := tcr.GetString("index", "")
+	index, idxErr := requireIndex(tcr)
+	if idxErr != nil {
+		return idxErr, nil
+	}
 
 	body, err := c.IndexMappingRaw(ctx, index)
 	if err != nil {

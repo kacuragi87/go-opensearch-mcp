@@ -1,6 +1,7 @@
 package indices
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -117,5 +118,26 @@ func TestSearchIndexNilClientIsToolError(t *testing.T) {
 	text, isErr := callSearch(t, nil, map[string]any{"index": "i", "query_dsl": `{}`})
 	if !isErr {
 		t.Fatalf("expected tool error, got: %s", text)
+	}
+}
+func TestSearchIndexObjectDSLBigIntegerPrecision(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, "", "")
+	fc.setCatExtra("/my-index/_search", `{"took":1,"hits":{"hits":[]}}`)
+	// The object form carries an epoch-millis integer above 2^53. Via the
+	// raw envelope it must reach SearchRaw byte-identical; via the decoded
+	// map it would lose precision (float64) and silently alter the query.
+	_, isErr := callSearchRaw(t, fc.client(t), map[string]any{
+		"index": "my-index",
+		"query_dsl": map[string]any{
+			"range": map[string]any{
+				"ts": map[string]any{"gte": json.Number("1735689600123456789")},
+			},
+		},
+	})
+	if isErr {
+		t.Fatal("unexpected tool error")
+	}
+	if !fc.lastSearchBodyContains("1735689600123456789") {
+		t.Errorf("search body = %q; want the big integer byte-identical", fc.lastSearchBody)
 	}
 }
