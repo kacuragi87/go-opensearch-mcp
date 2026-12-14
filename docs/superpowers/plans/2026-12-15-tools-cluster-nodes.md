@@ -109,6 +109,8 @@ git commit -m "refactor(tools): extract shared format helpers into internal/tool
 **Files:**
 - Create: `internal/opensearch_client/cluster_group.go`
 - Create: `internal/opensearch_client/cluster_group_test.go`
+- Modify: `internal/opensearch_client/client.go` (add unexported `splitOrNil` next to `do[T]`)
+- Modify: `internal/opensearch_client/indices_group.go` (`IndexStatsRaw` switches to `splitOrNil`)
 
 **Interfaces:**
 - Consumes: `do[T inspectable]` (client.go:150), the `do[T]`+`HijackBody` pattern of `indices_group.go`.
@@ -118,6 +120,7 @@ git commit -m "refactor(tools): extract shared format helpers into internal/tool
   - `func (c *Client) NodesInfoRaw(ctx context.Context, nodeID, metric string) ([]byte, error)`
   - `func (c *Client) CatTasksRaw(ctx context.Context) ([]byte, error)`
   - `func (c *Client) ClusterName(ctx context.Context) (string, error)`
+  - unexported `splitOrNil(s string) []string` in the client package — shared by every group's wrappers (client-internal, NOT in tools/format: the client must not import a tools-layer package, dependencies point downward).
 
 - [ ] **Step 1: Write the failing test** `cluster_group_test.go`
 
@@ -145,7 +148,7 @@ Expected: build failure — methods undefined.
 
 One doc-commented wrapper per method, `do[T]` + `resp.Inspect().Response.HijackBody()` like `indices_group.go`:
 
-- `ClusterStateRaw`: `opensearchapi.ClusterStateReq{Metrics: splitOrNil(metric), Indices: splitOrNil(index)}` → `c.api.Cluster.State`. Metric-only and metric+index are valid SDK paths; index-without-metric is rejected by the SDK path builder and surfaces as a tool error — faithful passthrough, no special case. `splitOrNil(s)` = `strings.Split(s, ",")` when non-empty, else nil (same shape as `IndexStatsRaw`).
+- `ClusterStateRaw`: `opensearchapi.ClusterStateReq{Metrics: splitOrNil(metric), Indices: splitOrNil(index)}` → `c.api.Cluster.State`. Metric-only and metric+index are valid SDK paths; index-without-metric is rejected by the SDK path builder and surfaces as a tool error — faithful passthrough, no special case. `splitOrNil(s)` = `strings.Split(s, ",")` when non-empty, else nil — defined unexported in `client.go` next to `do[T]`; `IndexStatsRaw`'s inline `if metric != ""` branch is refactored onto it (existing `TestIndicesWrappers` pins the behavior — it must stay green).
 - `CatNodesRaw`: `CatNodesReq{Params: CatNodesParams{H: splitOrNil(metrics)}}` → `c.api.Cat.Nodes`. The SDK sets `format=json` itself.
 - `NodesInfoRaw`: `NodesInfoReq{NodeID: splitOrNil(nodeID), Metrics: splitOrNil(metric)}` → `c.api.Nodes.Info`.
 - `CatTasksRaw`: `CatTasksReq{Params: CatTasksParams{Sort: []string{"running_time:desc"}}}` → `c.api.Cat.Tasks` (Python sorts by running_time desc; the limit is applied in the tool, not here).
@@ -159,7 +162,7 @@ Expected: PASS (new + existing).
 - [ ] **Step 5: Commit**
 
 ```bash
-git add internal/opensearch_client/cluster_group.go internal/opensearch_client/cluster_group_test.go
+git add internal/opensearch_client/client.go internal/opensearch_client/indices_group.go internal/opensearch_client/cluster_group.go internal/opensearch_client/cluster_group_test.go
 git commit -m "feat(client): add cluster/nodes group wrappers"
 ```
 
