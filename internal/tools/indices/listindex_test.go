@@ -25,12 +25,16 @@ const wantListIndexFallbackNote = "\nNote: insufficient permissions for _cat/ind
 // _resolve/index, and every other path (GET /{index}) answers detailBody —
 // the index-detail shape a real cluster returns. Requests are recorded in
 // arrival order so a test can assert which endpoint the tool hit.
+//
+// catExtras answers additional cat endpoints (shards, segments, allocation)
+// by path prefix; when empty those paths fall through to the default branch.
 type fakeCluster struct {
 	mu          sync.Mutex
 	seen        []recordedRequest
 	catStatus   int
 	catBody     string
 	resolveBody string
+	catExtras   map[string]string
 	server      *httptest.Server
 }
 
@@ -56,6 +60,8 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 			_, _ = w.Write([]byte(fc.catBody))
 		case strings.HasPrefix(r.URL.Path, "/_resolve/index/"):
 			_, _ = w.Write([]byte(fc.resolveBody))
+		case fc.matchCatExtra(r.URL.Path):
+			_, _ = w.Write([]byte(fc.catExtras[r.URL.Path]))
 		default:
 			// GET /{index}: echo the requested index name so a test can assert
 			// the path was hit without pinning the body content.
@@ -81,6 +87,29 @@ func (fc *fakeCluster) requests() []recordedRequest {
 	fc.mu.Lock()
 	defer fc.mu.Unlock()
 	return append([]recordedRequest(nil), fc.seen...)
+}
+
+// matchCatExtra reports whether path is served by a catExtras entry (exact
+// match, then prefix match for parameterised cat endpoints like
+// /_cat/shards/my-index).
+func (fc *fakeCluster) matchCatExtra(path string) bool {
+	if _, ok := fc.catExtras[path]; ok {
+		return true
+	}
+	for p := range fc.catExtras {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// setCatExtra registers a body for a cat endpoint path (exact or prefix).
+func (fc *fakeCluster) setCatExtra(path, body string) {
+	if fc.catExtras == nil {
+		fc.catExtras = map[string]string{}
+	}
+	fc.catExtras[path] = body
 }
 
 // call invokes the handler the way a tools/call does, with arguments as a map.
@@ -409,12 +438,54 @@ func TestRegisterAddsListIndexTool(t *testing.T) {
 	Register(s, fc.client(t))
 
 	tools := s.ListTools()
-	if len(tools) != 4 {
-		t.Fatalf("registered %d tools; want 4 (indices group)", len(tools))
+	if len(tools) != 7 {
+		t.Fatalf("registered %d tools; want 7 (indices group)", len(tools))
 	}
-	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats} {
+	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats, toolNameGetShards, toolNameGetSegments, toolNameGetAllocation} {
 		if _, ok := tools[name]; !ok {
 			t.Errorf("registered tools = %v; want %s", tools, name)
 		}
 	}
+}
+
+// callShards invokes the GetShardsTool handler.
+func callShards(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolGetShardsHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
+// callSegments invokes the GetSegmentsTool handler.
+func callSegments(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolGetSegmentsHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
+// callAllocation invokes the GetAllocationTool handler.
+func callAllocation(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolGetAllocationHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
 }

@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	github.com/VictoriaMetrics/metrics v1.45.0
+	github.com/iancoleman/orderedmap v0.3.0
 	github.com/mark3labs/mcp-go v1.5.0
 	github.com/opensearch-project/opensearch-go/v4 v4.8.1
 	github.com/pelletier/go-toml/v2 v2.4.3
