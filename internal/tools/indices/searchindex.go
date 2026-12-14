@@ -42,7 +42,8 @@ func toolSearchIndex() mcp.Tool {
 
 // toolSearchIndexHandler ports the Python search_index_tool: validate the DSL,
 // normalise scientific notation, clamp size, search, and render JSON or CSV.
-func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+// maxSizeLimit is the effective limit from the config chain (default 100).
+func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest, maxSizeLimit int) (*mcp.CallToolResult, error) {
 	if c == nil {
 		return mcp.NewToolResultError("no cluster client"), nil
 	}
@@ -61,7 +62,7 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	body, err := searchIndexBody(normalized, size, defaultMaxSizeLimit)
+	body, err := searchIndexBody(normalized, size, maxSizeLimit)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

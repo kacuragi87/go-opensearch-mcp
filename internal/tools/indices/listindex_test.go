@@ -446,7 +446,7 @@ func indexOf(s, sub string) int {
 func TestRegisterAddsListIndexTool(t *testing.T) {
 	fc := startCluster(t, http.StatusOK, catJSON("alpha"), "")
 	s := mcpgo.NewMCPServer("test", "dev")
-	Register(s, fc.client(t))
+	Register(s, fc.client(t), Options{MaxSizeLimit: 100})
 
 	tools := s.ListTools()
 	if len(tools) != 8 {
@@ -508,7 +508,7 @@ func callSearch(t *testing.T, client *client.Client, args map[string]any) (strin
 	if args != nil {
 		tcr.Params.Arguments = args
 	}
-	res, err := toolSearchIndexHandler(context.Background(), client, tcr)
+	res, err := toolSearchIndexHandler(context.Background(), client, tcr, defaultMaxSizeLimit)
 	if err != nil {
 		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
 	}

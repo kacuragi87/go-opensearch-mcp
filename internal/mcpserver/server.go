@@ -24,6 +24,9 @@ type Config struct {
 	Transport string // "stdio" | "http"
 	Host      string
 	Port      int
+	// Tools carries the tool-visibility policy (overrides, per-tool limits)
+	// that tools.Register threads down to the domain packages.
+	Tools tools.Config
 }
 
 // Server is the whole web surface: the mcp-go server, the health probes, the
@@ -72,7 +75,7 @@ func New(cfg Config, log *slog.Logger, client *client.Client) *Server {
 		// /metrics by the HTTP transport.
 		mcpgo.WithHooks(hooks.New(m, log)),
 	)
-	tools.Register(s, client)
+	tools.Register(s, client, cfg.Tools)
 	return &Server{cfg: cfg, log: log, client: client, mcp: s, health: &Health{}, metrics: m}
 }
 

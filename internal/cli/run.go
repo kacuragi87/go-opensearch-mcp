@@ -110,15 +110,16 @@ func Run(ctx context.Context, args []string) int {
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel, so any startup banner here would be protocol corruption.
 	//
-	// The tool count is the number mcpserver registers (ListIndexTool, so 1);
-	// keep it in sync with mcpserver's tools.Register list. The category count
-	// is 0 until the policy slice lands a filter matrix.
-	logging.ConfigLoaded(log, cfg.Server.Transport, 1, 0)
+	// The tool count is the number mcpserver registers (the indices group, so
+	// 8); keep it in sync with mcpserver's tools.Register list. The category
+	// count is 0 until the policy slice lands a filter matrix.
+	logging.ConfigLoaded(log, cfg.Server.Transport, 8, 0)
 
 	srv := mcpserver.New(mcpserver.Config{
 		Transport: cfg.Server.Transport,
 		Host:      cfg.Server.Host,
 		Port:      cfg.Server.Port,
+		Tools:     cfg.Tools,
 	}, log, c)
 	if err := srv.Run(ctx); err != nil {
 		logging.StartupFailed(log, err)
