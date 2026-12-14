@@ -14,6 +14,12 @@ heavier than it needs to be. This design:
    `cli.Run(ctx, args []string) int`, with the same flag surface, precedence
    and exit-code contract as today.
 
+> **Superseded (2026-12-14):** the package-layout sections below (the flattened
+> `internal/tools` single-package layout) are superseded by
+> `2026-12-14-tools-indices-package-design.md`, which moves tool logic into
+> per-domain packages under `internal/tools/`. Behaviour contracts (ListIndexTool
+> branches, fanout, fallback note) remain authoritative.
+
 ## Current state (the builder must know this)
 
 The tree is mid-refactor and does not compile:
