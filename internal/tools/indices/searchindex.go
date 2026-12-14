@@ -11,10 +11,6 @@ import (
 
 const toolNameSearchIndex = "SearchIndexTool"
 
-// defaultMaxSizeLimit mirrors the Python TOOL_REGISTRY default for
-// SearchIndexTool; the config override (Task 6) replaces it when set.
-const defaultMaxSizeLimit = 100
-
 // toolSearchIndex builds the tool definition. The schema mirrors the Python
 // SearchIndexArgs: index (string, required), query_dsl (any), format (string,
 // default "json"), size (number, default 10).

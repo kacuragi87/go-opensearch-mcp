@@ -1,5 +1,9 @@
 package tools
 
+import (
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
+)
+
 // Config is the tool-visibility policy: which tools exist for a given deployment.
 // The filters are separate slices rather than one struct so that TOML and env can
 // each set a single one without disturbing the rest.
@@ -15,6 +19,9 @@ type Config struct {
 	AllowWrite         bool                `toml:"allow_write"`
 	Categories         map[string]Category `toml:"categories"`
 	Overrides          map[string]Override `toml:"overrides"`
+	// Indices carries the indices-domain tool configuration (per-tool blocks
+	// mapped from TOML).
+	Indices indices.Config `toml:"indices"`
 }
 
 // Category is a user-named group of tools, so a deployment can enable "finops"

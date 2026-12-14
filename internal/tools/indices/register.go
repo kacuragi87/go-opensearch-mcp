@@ -8,18 +8,17 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
-// Options carries the per-domain values the aggregator computed from the
-// tool-visibility policy. The domain never reads the policy itself; the
-// chain is tool → aggregator → cfg, and the aggregator hands each domain
-// only what its tools need.
-type Options struct {
-	// MaxSizeLimit is the effective search-size cap for SearchIndexTool
-	// (default 100; overridden via tools.Config.Overrides).
-	MaxSizeLimit int
-}
+// defaultMaxSizeLimit is the search-size cap when the config leaves it unset.
+const defaultMaxSizeLimit = 100
 
-// Register wires the indices-domain tools into the server.
-func Register(s *mcpgo.MCPServer, c *client.Client, opts Options) {
+// Register wires the indices-domain tools into the server. cfg is the group's
+// typed configuration, mapped from TOML by the aggregator.
+func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config) {
+	maxSizeLimit := defaultMaxSizeLimit
+	if cfg.SearchIndex.MaxSizeLimit != nil {
+		maxSizeLimit = *cfg.SearchIndex.MaxSizeLimit
+	}
+
 	s.AddTool(toolListIndex(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolListIndexHandler(ctx, c, tcr)
 	})
@@ -42,6 +41,6 @@ func Register(s *mcpgo.MCPServer, c *client.Client, opts Options) {
 		return toolGetAllocationHandler(ctx, c, tcr)
 	})
 	s.AddTool(toolSearchIndex(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-		return toolSearchIndexHandler(ctx, c, tcr, opts.MaxSizeLimit)
+		return toolSearchIndexHandler(ctx, c, tcr, maxSizeLimit)
 	})
 }

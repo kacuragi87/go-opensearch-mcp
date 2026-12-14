@@ -446,7 +446,7 @@ func indexOf(s, sub string) int {
 func TestRegisterAddsListIndexTool(t *testing.T) {
 	fc := startCluster(t, http.StatusOK, catJSON("alpha"), "")
 	s := mcpgo.NewMCPServer("test", "dev")
-	Register(s, fc.client(t), Options{MaxSizeLimit: 100})
+	Register(s, fc.client(t), Config{})
 
 	tools := s.ListTools()
 	if len(tools) != 8 {

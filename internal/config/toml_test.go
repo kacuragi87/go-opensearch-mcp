@@ -40,6 +40,9 @@ func TestLoadFullFile(t *testing.T) {
 		t.Errorf("override without args must keep nil args, got %v",
 			cfg.Tools.Overrides["SearchIndexTool"].Args)
 	}
+	if v := cfg.Tools.Indices.SearchIndex.MaxSizeLimit; v == nil || *v != 20 {
+		t.Errorf("indices.search_index.max_size_limit = %v; want 20", v)
+	}
 	if !cfg.OpenSearch.DiscoverNodes {
 		t.Error("discover_nodes should be true")
 	}

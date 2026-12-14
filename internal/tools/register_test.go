@@ -11,6 +11,7 @@ import (
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
@@ -42,8 +43,8 @@ func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 
 	maxSize := 20
 	cfg := tools.Config{
-		Overrides: map[string]tools.Override{
-			"SearchIndexTool": {MaxSizeLimit: &maxSize},
+		Indices: indices.Config{
+			SearchIndex: indices.SearchIndexConfig{MaxSizeLimit: &maxSize},
 		},
 	}
 

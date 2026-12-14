@@ -34,3 +34,6 @@ max_size_limit = 50
 display_name = "list_indices"
 description  = "Lists indices"
 args.index   = "Index name or pattern"
+
+[tools.indices.search_index]
+max_size_limit = 20
