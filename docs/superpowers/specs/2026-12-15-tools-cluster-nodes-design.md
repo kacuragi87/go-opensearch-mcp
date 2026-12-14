@@ -42,9 +42,12 @@ Python builds a table from the first row's keys.
 Alternatives considered and rejected:
 
 - Per-tool client files — the indices group keeps one `*_group.go`; same here.
-- A shared helper package for `formatJSON`/`catCell`/pipe tables — the
-  surrounding pattern keeps domain helpers in-package; a third domain needing
-  them is the point to extract, not now.
+- Duplicating the shared helpers (`formatJSON`, `catCell`, pipe-table
+  builder) per domain — rejected: 30+ tools are planned, so the third and
+  fourth domains would copy the same three helpers. The helpers move to a
+  leaf package `internal/tools/format` (imported by domains, never by the
+  aggregator — domains must not import the aggregator, no cycle). The indices
+  package is refactored in this change to import it and drop its own copies.
 
 ## ListClustersTool (maintainer ruling: option (a))
 
@@ -108,8 +111,10 @@ Version gates match Python's `TOOL_REGISTRY` min_version.
 - GetQueryInsightsTool: formatted JSON after
   `Query insights from /_insights/top_queries endpoint:\n`.
 
-Shared helpers (`formatJSON`, `catCell`, dynamic-column table builder) are
-duplicated from the indices package in-package, per the surrounding pattern.
+Shared helpers move to `internal/tools/format` (`FormatJSON`, `CatCell`,
+`PipeTable` — exported) and the indices package imports them, dropping its
+own copies of `formatJSON`, `catCell` and `pipeTable`. The cluster package
+imports the same package.
 
 ## Tests
 
