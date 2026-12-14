@@ -3,7 +3,7 @@ package indices
 import (
 	"time"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 )
 
 // opensearchConfigFor builds a client config pointing at url with verification

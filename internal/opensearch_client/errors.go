@@ -6,7 +6,7 @@
 // tool_errors_total is a closed set of seven strings (§7) and it has to come
 // from a typed value: matching text in an error message would break the moment a
 // message is reworded, and would be wrong in silence.
-package client
+package opensearch_client
 
 import (
 	"context"

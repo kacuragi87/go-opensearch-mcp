@@ -11,7 +11,7 @@ import (
 	"log/slog"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver/hooks"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"

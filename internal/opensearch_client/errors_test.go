@@ -1,4 +1,4 @@
-package client
+package opensearch_client
 
 import (
 	"context"

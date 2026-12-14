@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 

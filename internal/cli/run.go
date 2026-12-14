@@ -16,7 +16,7 @@ import (
 	"runtime"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
-	"github.com/kacuragi87/go-opensearch-mcp/internal/client"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver"
