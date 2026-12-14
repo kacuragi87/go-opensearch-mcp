@@ -12,35 +12,45 @@ import (
 
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
+	"github.com/stretchr/testify/suite"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
 
-// TestE2EIndicesGroup is the project's first end-to-end test: testcontainers
-// starts OpenSearch, a Dockerfile-built server container runs the MCP server,
-// and the mcp-go client drives a full MCP session (initialize → tools/list →
-// tools/call × 8) over streamable HTTP, asserting every indices-group tool.
+// E2ESuite is the end-to-end test suite: testcontainers starts OpenSearch and
+// the server container (built from the repo's Dockerfile) once in SetupSuite,
+// and the mcp-go client drives a full MCP session over streamable HTTP.
 //
-// Gated on Docker availability: skips when the Docker daemon is unreachable so
-// `go test ./...` stays green without it.
-func TestE2EIndicesGroup(t *testing.T) {
-	if !dockerAvailable(t) {
-		t.Skip("Docker not available; skipping e2e test")
+// Gated on Docker availability: skips in SetupSuite when the Docker daemon is
+// unreachable so `go test ./...` stays green without it.
+type E2ESuite struct {
+	suite.Suite
+	ctx    context.Context
+	cancel context.CancelFunc
+	client *mcpclient.Client
+}
+
+func TestE2ESuite(t *testing.T) {
+	suite.Run(t, new(E2ESuite))
+}
+
+// SetupSuite builds the test stand once: network, OpenSearch, seed, server,
+// and the MCP client. Every Test* method in the suite shares this stand.
+func (s *E2ESuite) SetupSuite() {
+	if !dockerAvailable(s.T()) {
+		s.T().Skip("Docker not available; skipping e2e test")
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
+	s.ctx, s.cancel = context.WithTimeout(context.Background(), 5*time.Minute)
 
-	// 1. Network — both containers join one testcontainers Docker network.
-	nw, err := network.New(ctx)
-	if err != nil {
-		t.Fatalf("create network: %v", err)
-	}
-	testcontainers.CleanupNetwork(t, nw)
+	// Network — both containers join one testcontainers Docker network.
+	nw, err := network.New(s.ctx)
+	s.Require().NoError(err, "create network")
+	testcontainers.CleanupNetwork(s.T(), nw)
 
-	// 2. OpenSearch container.
-	osC, err := testcontainers.Run(ctx, "opensearchproject/opensearch:2",
+	// OpenSearch container.
+	osC, err := testcontainers.Run(s.ctx, "opensearchproject/opensearch:2",
 		testcontainers.WithEnv(map[string]string{
 			"discovery.type":                    "single-node",
 			"plugins.security.disabled":         "true",
@@ -50,20 +60,16 @@ func TestE2EIndicesGroup(t *testing.T) {
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/").WithPort("9200").WithStartupTimeout(90*time.Second)),
 		network.WithNetwork([]string{"opensearch"}, nw),
 	)
-	if err != nil {
-		t.Fatalf("run opensearch: %v", err)
-	}
-	testcontainers.CleanupContainer(t, osC)
+	s.Require().NoError(err, "run opensearch")
+	testcontainers.CleanupContainer(s.T(), osC)
 
-	// 3. Seed the dev index from the full fixture.
-	osURL, err := osC.PortEndpoint(ctx, "9200", "http")
-	if err != nil {
-		t.Fatalf("opensearch endpoint: %v", err)
-	}
-	seedDevIndex(t, osURL, "../../tests/testdata/registry-servers.csv")
+	// Seed the dev index from the full fixture.
+	osURL, err := osC.PortEndpoint(s.ctx, "9200", "http")
+	s.Require().NoError(err, "opensearch endpoint")
+	seedDevIndex(s.T(), osURL, "../../tests/testdata/registry-servers.csv")
 
-	// 4. Server container — built from the repo's Dockerfile.
-	srvC, err := testcontainers.Run(ctx, "",
+	// Server container — built from the repo's Dockerfile.
+	srvC, err := testcontainers.Run(s.ctx, "",
 		testcontainers.WithDockerfile(testcontainers.FromDockerfile{
 			Context:   "../..",
 			KeepImage: true,
@@ -78,121 +84,110 @@ func TestE2EIndicesGroup(t *testing.T) {
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/health/liveness").WithPort("9200").WithStartupTimeout(120*time.Second)),
 		network.WithNetwork([]string{"mcp-server"}, nw),
 	)
-	if err != nil {
-		t.Fatalf("run server: %v\nlogs: %s", err, containerLogs(t, srvC, ctx))
-	}
-	testcontainers.CleanupContainer(t, srvC)
+	s.Require().NoError(err, "run server: %s", containerLogs(s.T(), srvC, s.ctx))
+	testcontainers.CleanupContainer(s.T(), srvC)
 
-	// 5. MCP client over streamable HTTP.
-	srvURL, err := srvC.PortEndpoint(ctx, "9200", "http")
-	if err != nil {
-		t.Fatalf("server endpoint: %v", err)
-	}
+	// MCP client over streamable HTTP.
+	srvURL, err := srvC.PortEndpoint(s.ctx, "9200", "http")
+	s.Require().NoError(err, "server endpoint")
 	client, err := mcpclient.NewStreamableHttpClient(srvURL + "/mcp")
-	if err != nil {
-		t.Fatalf("create client: %v", err)
-	}
-	defer client.Close()
+	s.Require().NoError(err, "create client")
+	s.Require().NoError(client.Start(s.ctx), "client start")
+	s.client = client
 
-	if err := client.Start(ctx); err != nil {
-		t.Fatalf("client start: %v", err)
-	}
-
-	// 6. Initialize — the client negotiates the modern protocol automatically.
+	// Initialize — the client negotiates the modern protocol automatically.
 	initReq := mcp.InitializeRequest{}
 	initReq.Params.ProtocolVersion = mcp.LATEST_PROTOCOL_VERSION
 	initReq.Params.ClientInfo = mcp.Implementation{Name: "e2e-test", Version: "1.0"}
-	initResult, err := client.Initialize(ctx, initReq)
-	if err != nil {
-		t.Fatalf("initialize: %v", err)
-	}
-	if initResult.ProtocolVersion == "" {
-		t.Error("initialize: empty protocolVersion")
-	}
-	if initResult.ServerInfo.Name == "" {
-		t.Error("initialize: empty serverInfo.name")
-	}
-
-	// 7. ListTools — assert 8 tools.
-	toolsResult, err := client.ListTools(ctx, mcp.ListToolsRequest{})
-	if err != nil {
-		t.Fatalf("list tools: %v", err)
-	}
-	if len(toolsResult.Tools) != 8 {
-		t.Errorf("tools/list returned %d tools; want 8", len(toolsResult.Tools))
-	}
-
-	// 8. CallTool × 8 — every indices-group tool.
-	callTool := func(t *testing.T, name string, args map[string]any, wantPrefix string) string {
-		t.Helper()
-		req := mcp.CallToolRequest{}
-		req.Params.Name = name
-		req.Params.Arguments = args
-		result, err := client.CallTool(ctx, req)
-		if err != nil {
-			t.Fatalf("%s: CallTool error: %v", name, err)
-		}
-		if result.IsError {
-			text := resultText(result)
-			t.Fatalf("%s: tool error: %s", name, text)
-		}
-		text := resultText(result)
-		if !strings.HasPrefix(text, wantPrefix) {
-			t.Errorf("%s: text = %q; want prefix %q", name, text, wantPrefix)
-		}
-		return text
-	}
-
-	t.Run("ListIndexTool", func(t *testing.T) {
-		text := callTool(t, "ListIndexTool", map[string]any{"include_detail": false}, "Indices:\n")
-		if !strings.Contains(text, "dev") {
-			t.Errorf("ListIndexTool: text = %q; want dev in names", text)
-		}
-	})
-
-	t.Run("IndexMappingTool", func(t *testing.T) {
-		callTool(t, "IndexMappingTool", map[string]any{"index": "dev"}, "Mapping for dev:\n")
-	})
-
-	t.Run("GetIndexInfoTool", func(t *testing.T) {
-		callTool(t, "GetIndexInfoTool", map[string]any{"index": "dev"}, "Detailed information for index: dev:\n")
-	})
-
-	t.Run("GetIndexStatsTool", func(t *testing.T) {
-		callTool(t, "GetIndexStatsTool", map[string]any{"index": "dev"}, "Statistics for index: dev:\n")
-	})
-
-	t.Run("GetShardsTool", func(t *testing.T) {
-		callTool(t, "GetShardsTool", map[string]any{"index": "dev"}, "index | shard | prirep | state | docs | store | ip | node\n")
-	})
-
-	t.Run("GetSegmentsTool", func(t *testing.T) {
-		callTool(t, "GetSegmentsTool", map[string]any{"index": "dev"}, "Segment information for index: dev:\n")
-	})
-
-	t.Run("GetAllocationTool", func(t *testing.T) {
-		callTool(t, "GetAllocationTool", map[string]any{}, "Allocation information from /_cat/allocation endpoint:\n")
-	})
-
-	t.Run("SearchIndexTool", func(t *testing.T) {
-		text := callTool(t, "SearchIndexTool", map[string]any{
-			"index":     "dev",
-			"query_dsl": `{"query":{"match":{"description":"agent"}}}`,
-			"size":      5,
-		}, "Search results from dev (JSON format):\n")
-		if !strings.Contains(text, `"hits"`) {
-			t.Errorf("SearchIndexTool: text = %q; want hits in the response", text)
-		}
-	})
+	initResult, err := client.Initialize(s.ctx, initReq)
+	s.Require().NoError(err, "initialize")
+	s.Require().NotEmpty(initResult.ProtocolVersion, "initialize: empty protocolVersion")
+	s.Require().NotEmpty(initResult.ServerInfo.Name, "initialize: empty serverInfo.name")
 }
 
-// dockerAvailable reports whether the Docker daemon is reachable. The test
+// TearDownSuite closes the client and cancels the context. Containers and the
+// network are cleaned up by testcontainers.Cleanup* registered in SetupSuite.
+func (s *E2ESuite) TearDownSuite() {
+	if s.client != nil {
+		_ = s.client.Close()
+	}
+	if s.cancel != nil {
+		s.cancel()
+	}
+}
+
+// TestListTools asserts the server lists all 8 indices-group tools.
+func (s *E2ESuite) TestListTools() {
+	toolsResult, err := s.client.ListTools(s.ctx, mcp.ListToolsRequest{})
+	s.Require().NoError(err, "list tools")
+	s.Len(toolsResult.Tools, 8, "tools/list must return 8 tools")
+}
+
+// TestListIndexTool asserts ListIndexTool returns index names including dev.
+func (s *E2ESuite) TestListIndexTool() {
+	text := s.callTool("ListIndexTool", map[string]any{"include_detail": false}, "Indices:\n")
+	s.Contains(text, "dev", "ListIndexTool: dev must be in the names")
+}
+
+// TestIndexMappingTool asserts IndexMappingTool returns the mapping for dev.
+func (s *E2ESuite) TestIndexMappingTool() {
+	s.callTool("IndexMappingTool", map[string]any{"index": "dev"}, "Mapping for dev:\n")
+}
+
+// TestGetIndexInfoTool asserts GetIndexInfoTool returns detailed info for dev.
+func (s *E2ESuite) TestGetIndexInfoTool() {
+	s.callTool("GetIndexInfoTool", map[string]any{"index": "dev"}, "Detailed information for index: dev:\n")
+}
+
+// TestGetIndexStatsTool asserts GetIndexStatsTool returns stats for dev.
+func (s *E2ESuite) TestGetIndexStatsTool() {
+	s.callTool("GetIndexStatsTool", map[string]any{"index": "dev"}, "Statistics for index: dev:\n")
+}
+
+// TestGetShardsTool asserts GetShardsTool returns the shard table for dev.
+func (s *E2ESuite) TestGetShardsTool() {
+	s.callTool("GetShardsTool", map[string]any{"index": "dev"}, "index | shard | prirep | state | docs | store | ip | node\n")
+}
+
+// TestGetSegmentsTool asserts GetSegmentsTool returns segments for dev.
+func (s *E2ESuite) TestGetSegmentsTool() {
+	s.callTool("GetSegmentsTool", map[string]any{"index": "dev"}, "Segment information for index: dev:\n")
+}
+
+// TestGetAllocationTool asserts GetAllocationTool returns the allocation table.
+func (s *E2ESuite) TestGetAllocationTool() {
+	s.callTool("GetAllocationTool", map[string]any{}, "Allocation information from /_cat/allocation endpoint:\n")
+}
+
+// TestSearchIndexTool asserts SearchIndexTool finds agent matches in dev.
+func (s *E2ESuite) TestSearchIndexTool() {
+	text := s.callTool("SearchIndexTool", map[string]any{
+		"index":     "dev",
+		"query_dsl": `{"query":{"match":{"description":"agent"}}}`,
+		"size":      5,
+	}, "Search results from dev (JSON format):\n")
+	s.Contains(text, `"hits"`, "SearchIndexTool: response must contain hits")
+}
+
+// callTool invokes a tool through the MCP client and asserts the text prefix.
+func (s *E2ESuite) callTool(name string, args map[string]any, wantPrefix string) string {
+	t := s.T()
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	req.Params.Name = name
+	req.Params.Arguments = args
+	result, err := s.client.CallTool(s.ctx, req)
+	s.Require().NoError(err, "%s: CallTool error", name)
+	s.Require().False(result.IsError, "%s: tool error: %s", name, resultText(result))
+	text := resultText(result)
+	s.Require().True(strings.HasPrefix(text, wantPrefix), "%s: text = %q; want prefix %q", name, text, wantPrefix)
+	return text
+}
+
+// dockerAvailable reports whether the Docker daemon is reachable. The suite
 // skips when it is not, so `go test ./...` stays green without Docker.
 func dockerAvailable(t *testing.T) bool {
 	t.Helper()
-	// Try the unix socket (the default on Linux/macOS) and the TCP endpoint.
-	// A simple HTTP GET to the Docker API version endpoint is enough: if the
-	// daemon answers, it is up.
 	transports := []string{"unix:///var/run/docker.sock", "http://localhost:2375"}
 	for _, addr := range transports {
 		client := &http.Client{
