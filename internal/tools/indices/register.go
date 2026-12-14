@@ -13,4 +13,13 @@ func Register(s *mcpgo.MCPServer, c *client.Client) {
 	s.AddTool(toolListIndex(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolListIndexHandler(ctx, c, tcr)
 	})
+	s.AddTool(toolIndexMapping(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolIndexMappingHandler(ctx, c, tcr)
+	})
+	s.AddTool(toolGetIndexInfo(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGetIndexInfoHandler(ctx, c, tcr)
+	})
+	s.AddTool(toolGetIndexStats(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGetIndexStatsHandler(ctx, c, tcr)
+	})
 }

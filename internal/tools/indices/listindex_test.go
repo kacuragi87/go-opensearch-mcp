@@ -98,6 +98,48 @@ func call(t *testing.T, client *client.Client, args map[string]any) (string, boo
 	return text, ok
 }
 
+// callMapping invokes the IndexMappingTool handler.
+func callMapping(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolIndexMappingHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
+// callIndexInfo invokes the GetIndexInfoTool handler.
+func callIndexInfo(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolGetIndexInfoHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
+// callIndexStats invokes the GetIndexStatsTool handler.
+func callIndexStats(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolGetIndexStatsHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
 func textOf(t *testing.T, res *mcp.CallToolResult) (string, bool) {
 	t.Helper()
 	if len(res.Content) == 0 {
@@ -358,7 +400,7 @@ func indexOf(s, sub string) int {
 }
 
 // TestRegisterAddsListIndexTool pins Register's call site: the exported entry
-// mcpserver.New uses must wire exactly ListIndexTool into the server. This is
+// mcpserver.New uses must wire the indices group into the server. This is
 // the only test that proves the registration happens at all — the spec's
 // "one call site" contract.
 func TestRegisterAddsListIndexTool(t *testing.T) {
@@ -367,10 +409,12 @@ func TestRegisterAddsListIndexTool(t *testing.T) {
 	Register(s, fc.client(t))
 
 	tools := s.ListTools()
-	if len(tools) != 1 {
-		t.Fatalf("registered %d tools; want 1 (ListIndexTool)", len(tools))
+	if len(tools) != 4 {
+		t.Fatalf("registered %d tools; want 4 (indices group)", len(tools))
 	}
-	if _, ok := tools[toolNameListIndex]; !ok {
-		t.Errorf("registered tools = %v; want ListIndexTool", tools)
+	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats} {
+		if _, ok := tools[name]; !ok {
+			t.Errorf("registered tools = %v; want %s", tools, name)
+		}
 	}
 }

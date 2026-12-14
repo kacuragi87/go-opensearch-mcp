@@ -103,8 +103,8 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	if tools.Result.Tools == nil {
 		t.Fatal("tools/list result has no tools field")
 	}
-	if len(*tools.Result.Tools) != 1 {
-		t.Errorf("tools/list returned %d tools; want 1 (ListIndexTool)", len(*tools.Result.Tools))
+	if len(*tools.Result.Tools) != 4 {
+		t.Errorf("tools/list returned %d tools; want 4 (ListIndexTool, IndexMappingTool, GetIndexInfoTool, GetIndexStatsTool)", len(*tools.Result.Tools))
 	}
 
 	// Close this side's idle connections before asking the server to stop. A
