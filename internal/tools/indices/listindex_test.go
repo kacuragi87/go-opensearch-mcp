@@ -1,6 +1,7 @@
 package indices
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -28,14 +29,17 @@ const wantListIndexFallbackNote = "\nNote: insufficient permissions for _cat/ind
 //
 // catExtras answers additional cat endpoints (shards, segments, allocation)
 // by path prefix; when empty those paths fall through to the default branch.
+// lastSearchBody captures the body of the most recent POST to a _search path
+// so a test can assert the query the tool sent.
 type fakeCluster struct {
-	mu          sync.Mutex
-	seen        []recordedRequest
-	catStatus   int
-	catBody     string
-	resolveBody string
-	catExtras   map[string]string
-	server      *httptest.Server
+	mu             sync.Mutex
+	seen           []recordedRequest
+	catStatus      int
+	catBody        string
+	resolveBody    string
+	catExtras      map[string]string
+	lastSearchBody string
+	server         *httptest.Server
 }
 
 type recordedRequest struct {
@@ -60,6 +64,13 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 			_, _ = w.Write([]byte(fc.catBody))
 		case strings.HasPrefix(r.URL.Path, "/_resolve/index/"):
 			_, _ = w.Write([]byte(fc.resolveBody))
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "_search"):
+			buf := new(bytes.Buffer)
+			_, _ = buf.ReadFrom(r.Body)
+			fc.mu.Lock()
+			fc.lastSearchBody = buf.String()
+			fc.mu.Unlock()
+			_, _ = w.Write([]byte(fc.catExtras[r.URL.Path]))
 		case fc.matchCatExtra(r.URL.Path):
 			_, _ = w.Write([]byte(fc.catExtras[r.URL.Path]))
 		default:
@@ -438,10 +449,10 @@ func TestRegisterAddsListIndexTool(t *testing.T) {
 	Register(s, fc.client(t))
 
 	tools := s.ListTools()
-	if len(tools) != 7 {
-		t.Fatalf("registered %d tools; want 7 (indices group)", len(tools))
+	if len(tools) != 8 {
+		t.Fatalf("registered %d tools; want 8 (indices group)", len(tools))
 	}
-	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats, toolNameGetShards, toolNameGetSegments, toolNameGetAllocation} {
+	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats, toolNameGetShards, toolNameGetSegments, toolNameGetAllocation, toolNameSearchIndex} {
 		if _, ok := tools[name]; !ok {
 			t.Errorf("registered tools = %v; want %s", tools, name)
 		}
@@ -488,4 +499,25 @@ func callAllocation(t *testing.T, client *client.Client, args map[string]any) (s
 		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
 	}
 	return textOf(t, res)
+}
+
+// callSearch invokes the SearchIndexTool handler.
+func callSearch(t *testing.T, client *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		tcr.Params.Arguments = args
+	}
+	res, err := toolSearchIndexHandler(context.Background(), client, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
+}
+
+// lastSearchBodyContains reports whether the captured search body contains s.
+func (fc *fakeCluster) lastSearchBodyContains(s string) bool {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return strings.Contains(fc.lastSearchBody, s)
 }

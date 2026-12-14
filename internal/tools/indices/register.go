@@ -31,4 +31,7 @@ func Register(s *mcpgo.MCPServer, c *client.Client) {
 	s.AddTool(toolGetAllocation(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolGetAllocationHandler(ctx, c, tcr)
 	})
+	s.AddTool(toolSearchIndex(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolSearchIndexHandler(ctx, c, tcr)
+	})
 }
