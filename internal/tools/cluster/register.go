@@ -24,4 +24,10 @@ func Register(s *mcpgo.MCPServer, c *client.Client) {
 	s.AddTool(toolGetNodes(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolGetNodesHandler(ctx, c, tcr)
 	})
+	s.AddTool(toolCatNodes(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolCatNodesHandler(ctx, c, tcr)
+	})
+	s.AddTool(toolGetLongRunningTasks(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGetLongRunningTasksHandler(ctx, c, tcr)
+	})
 }
