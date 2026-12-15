@@ -52,7 +52,7 @@ func (s *E2ESuite) SetupSuite() {
 	testcontainers.CleanupNetwork(s.T(), nw)
 
 	// OpenSearch container.
-	osC, err := testcontainers.Run(s.ctx, "opensearchproject/opensearch:2.19.0",
+	osC, err := testcontainers.Run(s.ctx, "opensearchproject/opensearch:3.10.1",
 		testcontainers.WithEnv(map[string]string{
 			"discovery.type":                    "single-node",
 			"plugins.security.disabled":         "true",
