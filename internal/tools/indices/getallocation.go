@@ -7,6 +7,7 @@ import (
 
 	"github.com/iancoleman/orderedmap"
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -57,7 +58,7 @@ func toolGetAllocationHandler(ctx context.Context, c *client.Client, tcr mcp.Cal
 			if !ok {
 				cells[j] = "N/A"
 			} else {
-				cells[j] = catCell(v, "N/A")
+				cells[j] = format.CatCell(v, "N/A")
 			}
 		}
 		b.WriteString(strings.Join(cells, " | ") + "\n")

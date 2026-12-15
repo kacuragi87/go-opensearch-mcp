@@ -1,7 +1,6 @@
 package indices
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +8,7 @@ import (
 	"net/http"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -59,7 +59,7 @@ func toolListIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallToo
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
-		namesJSON, err := formatJSON(names)
+		namesJSON, err := format.FormatJSON(names)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error()), nil
 		}
@@ -142,22 +142,9 @@ func listIndicesRaw(ctx context.Context, c *client.Client, index string) ([]byte
 	for _, name := range resolved {
 		list = append(list, indexOnly{Index: name})
 	}
-	out, err := formatJSON(list)
+	out, err := format.FormatJSON(list)
 	if err != nil {
 		return nil, true, fmt.Errorf("encode fallback index names: %w", err)
 	}
 	return []byte(out), true, nil
-}
-
-// formatJSON renders v the way Python's format_json does:
-// json.dumps(v, separators=(',', ':'), ensure_ascii=False) — compact, and
-// the characters Go would HTML-escape by default preserved.
-func formatJSON(v any) (string, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return "", err
-	}
-	return string(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
 }

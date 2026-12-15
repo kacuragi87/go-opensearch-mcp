@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -57,7 +58,7 @@ func toolGetSegmentsHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 	for i, row := range rows {
 		cells[i] = make([]string, len(segmentColumns))
 		for j, col := range segmentColumns {
-			cells[i][j] = catCell(row[col], "N/A")
+			cells[i][j] = format.CatCell(row[col], "N/A")
 		}
 	}
 
@@ -65,5 +66,5 @@ func toolGetSegmentsHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 	if index != "" {
 		message = "Segment information for index: " + index
 	}
-	return mcp.NewToolResultText(message + ":\n" + pipeTable(cells, segmentColumns)), nil
+	return mcp.NewToolResultText(message + ":\n" + format.PipeTable(cells, segmentColumns)), nil
 }

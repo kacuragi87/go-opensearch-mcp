@@ -3,10 +3,9 @@ package indices
 import (
 	"context"
 	"encoding/json"
-	"strconv"
-	"strings"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -58,37 +57,8 @@ func toolGetShardsHandler(ctx context.Context, c *client.Client, tcr mcp.CallToo
 	for i, row := range rows {
 		cells[i] = make([]string, len(shardColumns))
 		for j, col := range shardColumns {
-			cells[i][j] = catCell(row[col], "")
+			cells[i][j] = format.CatCell(row[col], "")
 		}
 	}
-	return mcp.NewToolResultText(pipeTable(cells, shardColumns)), nil
-}
-
-// catCell renders one cat JSON value as a table cell. Numbers are formatted
-// without exponent or trailing-zero noise (Python str() on the decoded value).
-func catCell(v any, missing string) string {
-	if v == nil {
-		return missing
-	}
-	switch n := v.(type) {
-	case string:
-		return n
-	case float64:
-		return strconv.FormatFloat(n, 'f', -1, 64)
-	case json.Number:
-		return n.String()
-	default:
-		return missing
-	}
-}
-
-// pipeTable renders rows as a pipe-separated table: header line, then one line
-// per row. Values are already stringified by the caller.
-func pipeTable(cells [][]string, columns []string) string {
-	var b strings.Builder
-	b.WriteString(strings.Join(columns, " | ") + "\n")
-	for _, row := range cells {
-		b.WriteString(strings.Join(row, " | ") + "\n")
-	}
-	return b.String()
+	return mcp.NewToolResultText(format.PipeTable(cells, shardColumns)), nil
 }
