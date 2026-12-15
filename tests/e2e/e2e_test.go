@@ -169,6 +169,77 @@ func (s *E2ESuite) TestSearchIndexTool() {
 	s.Contains(text, `"hits"`, "SearchIndexTool: response must contain hits")
 }
 
+// TestListClustersTool asserts ListClustersTool returns a non-empty cluster
+// name list. The stand's cluster name is whatever the container reports, so
+// the assertion is on the JSON array being non-empty, not on a name.
+func (s *E2ESuite) TestListClustersTool() {
+	text := s.callTool("ListClustersTool", map[string]any{}, "Available clusters:\n")
+	list := strings.TrimPrefix(text, "Available clusters:\n")
+	s.True(strings.HasPrefix(list, "[") && list != "[]", "ListClustersTool: cluster names must be a non-empty JSON array, got %q", list)
+}
+
+// TestGetClusterStateTool asserts GetClusterStateTool returns the state.
+func (s *E2ESuite) TestGetClusterStateTool() {
+	text := s.callTool("GetClusterStateTool", map[string]any{}, "Cluster state information:\n")
+	s.Contains(text, "cluster_name", "GetClusterStateTool: response must contain cluster_name")
+}
+
+// TestCatNodesTool asserts CatNodesTool returns the node table.
+func (s *E2ESuite) TestCatNodesTool() {
+	text := s.callTool("CatNodesTool", map[string]any{}, "Node information for the cluster:\n")
+	s.Contains(text, " | ", "CatNodesTool: response must contain a pipe-delimited table")
+}
+
+// TestGetNodesTool asserts GetNodesTool returns detailed node information.
+func (s *E2ESuite) TestGetNodesTool() {
+	s.callTool("GetNodesTool", map[string]any{}, "Detailed node information for all nodes:\n")
+}
+
+// TestGetNodesHotThreadsTool asserts GetNodesHotThreadsTool returns the text.
+func (s *E2ESuite) TestGetNodesHotThreadsTool() {
+	text := s.callTool("GetNodesHotThreadsTool", map[string]any{}, "Hot threads information from /_nodes/hot_threads endpoint:\n")
+	s.Contains(text, "Hot threads", "GetNodesHotThreadsTool: response must contain the hot threads text")
+}
+
+// TestGetLongRunningTasksTool asserts GetLongRunningTasksTool is not an error
+// and renders either the no-tasks message or the top-tasks table. The stand is
+// idle but may carry background tasks, so both are legitimate.
+func (s *E2ESuite) TestGetLongRunningTasksTool() {
+	t := s.T()
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	req.Params.Name = "GetLongRunningTasksTool"
+	req.Params.Arguments = map[string]any{}
+	result, err := s.client.CallTool(s.ctx, req)
+	s.Require().NoError(err, "GetLongRunningTasksTool: CallTool error")
+	s.Require().False(result.IsError, "GetLongRunningTasksTool: tool error: %s", resultText(result))
+	text := resultText(result)
+	s.True(text == "No tasks found in the cluster." || strings.HasPrefix(text, "Top "),
+		"GetLongRunningTasksTool: text = %q; want the no-tasks message or the Top prefix", text)
+}
+
+// TestGetQueryInsightsTool asserts GetQueryInsightsTool returns the insights.
+// Fallback (pre-decided): if the 2.19.0 container answers 404 because the
+// endpoint is absent, the test asserts the error instead — the real behaviour
+// of the stand.
+func (s *E2ESuite) TestGetQueryInsightsTool() {
+	t := s.T()
+	t.Helper()
+	req := mcp.CallToolRequest{}
+	req.Params.Name = "GetQueryInsightsTool"
+	req.Params.Arguments = map[string]any{}
+	result, err := s.client.CallTool(s.ctx, req)
+	s.Require().NoError(err, "GetQueryInsightsTool: CallTool error")
+	text := resultText(result)
+	if !result.IsError {
+		s.Require().True(strings.HasPrefix(text, "Query insights from /_insights/top_queries endpoint:\n"),
+			"GetQueryInsightsTool: text = %q; want the query-insights prefix", text)
+		return
+	}
+	// The endpoint is absent on this stand: the error names the status.
+	s.Contains(text, "404", "GetQueryInsightsTool: unexpected error: %s", text)
+}
+
 // callTool invokes a tool through the MCP client and asserts the text prefix.
 func (s *E2ESuite) callTool(name string, args map[string]any, wantPrefix string) string {
 	t := s.T()
