@@ -1,6 +1,7 @@
 package config
 
 import (
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"strings"
 	"testing"
 
@@ -181,7 +182,7 @@ func TestValidateRejectsEmptyToolNames(t *testing.T) {
 		t.Run(field, func(t *testing.T) {
 			cfg := validConfig()
 			if field == "enabled" {
-				cfg.Tools.EnabledTools = []string{"ListIndexTool", " "}
+				cfg.Tools.EnabledTools = []string{indices.ToolNameListIndex, " "}
 			} else {
 				cfg.Tools.DisabledTools = []string{""}
 			}

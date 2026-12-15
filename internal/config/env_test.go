@@ -1,6 +1,7 @@
 package config
 
 import (
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"os"
 	"reflect"
 	"slices"
@@ -136,7 +137,7 @@ func TestApplyEnvCategoriesJSON(t *testing.T) {
 	}))
 
 	got := cfg.Tools.Categories["finops"].Tools
-	if want := []string{"GetIndexStatsTool", "GetAllocationTool"}; !equalSlices(got, want) {
+	if want := []string{indices.ToolNameGetIndexStats, indices.ToolNameGetAllocation}; !equalSlices(got, want) {
 		t.Errorf("finops = %v; want %v", got, want)
 	}
 }
@@ -188,7 +189,7 @@ func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 	for _, raw := range []string{"", " ", "\n"} {
 		cfg := Defaults()
 		cfg.Tools.Categories = map[string]tools.Category{
-			"finops": {Tools: []string{"GetAllocationTool"}},
+			"finops": {Tools: []string{indices.ToolNameGetAllocation}},
 		}
 		enabled := []string{"finops"}
 		cfg.Tools.EnabledCategories = &enabled
@@ -198,7 +199,7 @@ func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 		})); err != nil {
 			t.Fatalf("OPENSEARCH_TOOL_CATEGORIES=%q returned %v; want no error", raw, err)
 		}
-		if got := cfg.Tools.Categories["finops"].Tools; !equalSlices(got, []string{"GetAllocationTool"}) {
+		if got := cfg.Tools.Categories["finops"].Tools; !equalSlices(got, []string{indices.ToolNameGetAllocation}) {
 			t.Errorf("OPENSEARCH_TOOL_CATEGORIES=%q wiped the file's categories: %v", raw, cfg.Tools.Categories)
 		}
 		if cfg.Tools.EnabledCategories == nil || !equalSlices(*cfg.Tools.EnabledCategories, enabled) {
@@ -215,7 +216,7 @@ func TestApplyEnvToolCategoriesSetButEmptyIsANoOp(t *testing.T) {
 func TestApplyEnvToolCategoriesEmptyJSONObjectMeansNone(t *testing.T) {
 	cfg := Defaults()
 	cfg.Tools.Categories = map[string]tools.Category{
-		"finops": {Tools: []string{"GetAllocationTool"}},
+		"finops": {Tools: []string{indices.ToolNameGetAllocation}},
 	}
 
 	if _, err := ApplyEnvStrict(&cfg, lookupFrom(map[string]string{
@@ -254,7 +255,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		"OPENSEARCH_CA_CERT_PATH":         "/ca.crt",
 		"OPENSEARCH_TIMEOUT":              "11s",
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE": "true",
-		"OPENSEARCH_ENABLED_TOOLS":        "ListIndexTool",
+		"OPENSEARCH_ENABLED_TOOLS":        indices.ToolNameListIndex,
 		"OPENSEARCH_DISABLED_TOOLS":       "DeleteIndexTool",
 		"OPENSEARCH_ENABLED_TOOLS_REGEX":  "^Get",
 		"OPENSEARCH_DISABLED_TOOLS_REGEX": "^Delete",
@@ -287,7 +288,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"ca_cert_path", cfg.OpenSearch.CACertPath, "/ca.crt"},
 		{"timeout", cfg.OpenSearch.Timeout, 11 * time.Second},
 		{"allow_write", cfg.Tools.AllowWrite, true},
-		{"enabled_tools", cfg.Tools.EnabledTools, []string{"ListIndexTool"}},
+		{"enabled_tools", cfg.Tools.EnabledTools, []string{indices.ToolNameListIndex}},
 		{"disabled_tools", cfg.Tools.DisabledTools, []string{"DeleteIndexTool"}},
 		{"enabled_tools_regex", cfg.Tools.EnabledToolsRegex, []string{"^Get"}},
 		{"disabled_tools_regex", cfg.Tools.DisabledToolsRegex, []string{"^Delete"}},

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
+
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpgo "github.com/mark3labs/mcp-go/server"
@@ -44,7 +46,7 @@ func TestToolCallLogHookRecordsSuccess(t *testing.T) {
 	hooks := Hooks(logging.New(&buf, "info", "json"))
 
 	req := &mcp.CallToolRequest{}
-	req.Params.Name = "ListIndexTool"
+	req.Params.Name = indices.ToolNameListIndex
 	fireBeforeCallTool(t, hooks, "id1", req)
 	fireAfterCallTool(t, hooks, "id1", req, &mcp.CallToolResult{Content: []mcp.Content{
 		mcp.TextContent{Type: mcp.ContentTypeText, Text: "ok"},
@@ -54,7 +56,7 @@ func TestToolCallLogHookRecordsSuccess(t *testing.T) {
 	if rec["event_type"] != "tool_call" {
 		t.Errorf("event_type = %v", rec["event_type"])
 	}
-	if rec["tool"] != "ListIndexTool" {
+	if rec["tool"] != indices.ToolNameListIndex {
 		t.Errorf("tool = %v", rec["tool"])
 	}
 	if _, present := rec["error"]; present {
@@ -72,7 +74,7 @@ func TestToolCallLogHookRecordsErrorText(t *testing.T) {
 	hooks := Hooks(logging.New(&buf, "info", "json"))
 
 	req := &mcp.CallToolRequest{}
-	req.Params.Name = "ListIndexTool"
+	req.Params.Name = indices.ToolNameListIndex
 	fireBeforeCallTool(t, hooks, "id2", req)
 	fireAfterCallTool(t, hooks, "id2", req, mcp.NewToolResultError("cluster unreachable"))
 
@@ -93,7 +95,7 @@ func TestToolCallLogHookOnErrorDropsStart(t *testing.T) {
 	hooks := Hooks(logging.New(&buf, "info", "json"))
 
 	req := &mcp.CallToolRequest{}
-	req.Params.Name = "ListIndexTool"
+	req.Params.Name = indices.ToolNameListIndex
 	fireBeforeCallTool(t, hooks, "id3", req)
 	hooks.OnError[0](context.Background(), "id3", mcp.MethodToolsCall, req, errTest)
 

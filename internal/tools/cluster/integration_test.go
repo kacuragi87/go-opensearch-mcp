@@ -56,7 +56,7 @@ func callTool(t *testing.T, handler func(context.Context, *client.Client, mcp.Ca
 func TestClusterIntegration(t *testing.T) {
 	c := integrationClient(t)
 
-	t.Run("ListClustersTool", func(t *testing.T) {
+	t.Run(ToolNameListClusters, func(t *testing.T) {
 		text := callTool(t, toolListClustersHandler, c, nil)
 		if !strings.HasPrefix(text, "Available clusters:\n") {
 			t.Errorf("text = %q; want the Available clusters prefix", text)
@@ -70,7 +70,7 @@ func TestClusterIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetClusterStateTool", func(t *testing.T) {
+	t.Run(ToolNameGetClusterState, func(t *testing.T) {
 		text := callTool(t, toolGetClusterStateHandler, c, nil)
 		if !strings.HasPrefix(text, "Cluster state information:\n") {
 			t.Errorf("text = %q; want the cluster-state prefix", text)
@@ -90,7 +90,7 @@ func TestClusterIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("CatNodesTool", func(t *testing.T) {
+	t.Run(ToolNameCatNodes, func(t *testing.T) {
 		text := callTool(t, toolCatNodesHandler, c, nil)
 		if !strings.HasPrefix(text, "Node information for the cluster:\n") {
 			t.Errorf("text = %q; want the node-information prefix", text)
@@ -104,7 +104,7 @@ func TestClusterIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetNodesTool", func(t *testing.T) {
+	t.Run(ToolNameGetNodes, func(t *testing.T) {
 		text := callTool(t, toolGetNodesHandler, c, nil)
 		if !strings.HasPrefix(text, "Detailed node information for all nodes:\n") {
 			t.Errorf("text = %q; want the all-nodes prefix", text)
@@ -114,7 +114,7 @@ func TestClusterIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetNodesHotThreadsTool", func(t *testing.T) {
+	t.Run(ToolNameGetNodesHotThreads, func(t *testing.T) {
 		text := callTool(t, toolGetNodesHotThreadsHandler, c, nil)
 		if !strings.HasPrefix(text, "Hot threads information from /_nodes/hot_threads endpoint:\n") {
 			t.Errorf("text = %q; want the hot-threads prefix", text)
@@ -124,14 +124,14 @@ func TestClusterIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetLongRunningTasksTool", func(t *testing.T) {
+	t.Run(ToolNameGetLongRunningTasks, func(t *testing.T) {
 		text := callTool(t, toolGetLongRunningTasksHandler, c, nil)
 		if text != "No tasks found in the cluster." && !strings.HasPrefix(text, "Top ") {
 			t.Errorf("text = %q; want either the no-tasks message or the Top prefix", text)
 		}
 	})
 
-	t.Run("GetQueryInsightsTool", func(t *testing.T) {
+	t.Run(ToolNameGetQueryInsights, func(t *testing.T) {
 		v, err := c.ClusterVersion(context.Background())
 		if err != nil || v.Less(client.Version{Major: 2, Minor: 12, Patch: 0}) {
 			t.Skip("cluster below 2.12 or unreachable probe")

@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"fmt"
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -66,10 +68,10 @@ func TestNewIsolation(t *testing.T) {
 // name passed to Count is used verbatim, labels included.
 func TestCountSanitisedName(t *testing.T) {
 	m := New()
-	m.Count(`mcp_opensearch_call_tool_total{name="ListIndexTool",is_error="false"}`)
+	m.Count(fmt.Sprintf(`mcp_opensearch_call_tool_total{name=%q,is_error="false"}`, indices.ToolNameListIndex))
 
 	body := bodyOf(t, m.Handler())
-	want := `mcp_opensearch_call_tool_total{name="ListIndexTool",is_error="false"} 1`
+	want := fmt.Sprintf(`mcp_opensearch_call_tool_total{name=%q,is_error="false"} 1`, indices.ToolNameListIndex)
 	if !strings.Contains(body, want) {
 		t.Errorf("body does not contain %q:\n%s", want, body)
 	}

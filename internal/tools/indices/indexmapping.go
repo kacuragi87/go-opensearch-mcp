@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameIndexMapping = "IndexMappingTool"
+const ToolNameIndexMapping = "IndexMappingTool"
 
 // toolIndexMapping builds the tool definition. The schema mirrors the Python
 // GetIndexMappingArgs: index (string, required).
 func toolIndexMapping() mcp.Tool {
-	return mcp.NewTool(toolNameIndexMapping,
+	return mcp.NewTool(ToolNameIndexMapping,
 		mcp.WithDescription("Retrieves index mapping and setting information for an index in OpenSearch"),
 		mcp.WithString("index",
 			mcp.Description("The name of the index to get mapping information for"),

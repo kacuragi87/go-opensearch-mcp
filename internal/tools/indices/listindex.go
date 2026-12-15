@@ -12,13 +12,13 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameListIndex = "ListIndexTool"
+const ToolNameListIndex = "ListIndexTool"
 
 // toolListIndex builds the tool definition. The schema mirrors the Python
 // ListIndicesArgs: index (string, default "") and include_detail (boolean,
 // default true), neither required.
 func toolListIndex() mcp.Tool {
-	return mcp.NewTool(toolNameListIndex,
+	return mcp.NewTool(ToolNameListIndex,
 		mcp.WithDescription("Lists indices in the OpenSearch cluster. If an index name or pattern is specified, return only information about the provided index or index pattern. The include_detail flag controls output: if False, returns only index name(s); if True (default), returns full metadata."),
 		mcp.WithString("index",
 			mcp.Description("The name of the index or index pattern to get information for."),

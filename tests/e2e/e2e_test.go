@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	cluster "github.com/kacuragi87/go-opensearch-mcp/internal/tools/cluster"
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	mcpclient "github.com/mark3labs/mcp-go/client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/suite"
@@ -125,43 +127,43 @@ func (s *E2ESuite) TestListTools() {
 
 // TestListIndexTool asserts ListIndexTool returns index names including dev.
 func (s *E2ESuite) TestListIndexTool() {
-	text := s.callTool("ListIndexTool", map[string]any{"include_detail": false}, "Indices:\n")
+	text := s.callTool(indices.ToolNameListIndex, map[string]any{"include_detail": false}, "Indices:\n")
 	s.Contains(text, "dev", "ListIndexTool: dev must be in the names")
 }
 
 // TestIndexMappingTool asserts IndexMappingTool returns the mapping for dev.
 func (s *E2ESuite) TestIndexMappingTool() {
-	s.callTool("IndexMappingTool", map[string]any{"index": "dev"}, "Mapping for dev:\n")
+	s.callTool(indices.ToolNameIndexMapping, map[string]any{"index": "dev"}, "Mapping for dev:\n")
 }
 
 // TestGetIndexInfoTool asserts GetIndexInfoTool returns detailed info for dev.
 func (s *E2ESuite) TestGetIndexInfoTool() {
-	s.callTool("GetIndexInfoTool", map[string]any{"index": "dev"}, "Detailed information for index: dev:\n")
+	s.callTool(indices.ToolNameGetIndexInfo, map[string]any{"index": "dev"}, "Detailed information for index: dev:\n")
 }
 
 // TestGetIndexStatsTool asserts GetIndexStatsTool returns stats for dev.
 func (s *E2ESuite) TestGetIndexStatsTool() {
-	s.callTool("GetIndexStatsTool", map[string]any{"index": "dev"}, "Statistics for index: dev:\n")
+	s.callTool(indices.ToolNameGetIndexStats, map[string]any{"index": "dev"}, "Statistics for index: dev:\n")
 }
 
 // TestGetShardsTool asserts GetShardsTool returns the shard table for dev.
 func (s *E2ESuite) TestGetShardsTool() {
-	s.callTool("GetShardsTool", map[string]any{"index": "dev"}, "index | shard | prirep | state | docs | store | ip | node\n")
+	s.callTool(indices.ToolNameGetShards, map[string]any{"index": "dev"}, "index | shard | prirep | state | docs | store | ip | node\n")
 }
 
 // TestGetSegmentsTool asserts GetSegmentsTool returns segments for dev.
 func (s *E2ESuite) TestGetSegmentsTool() {
-	s.callTool("GetSegmentsTool", map[string]any{"index": "dev"}, "Segment information for index: dev:\n")
+	s.callTool(indices.ToolNameGetSegments, map[string]any{"index": "dev"}, "Segment information for index: dev:\n")
 }
 
 // TestGetAllocationTool asserts GetAllocationTool returns the allocation table.
 func (s *E2ESuite) TestGetAllocationTool() {
-	s.callTool("GetAllocationTool", map[string]any{}, "Allocation information from /_cat/allocation endpoint:\n")
+	s.callTool(indices.ToolNameGetAllocation, map[string]any{}, "Allocation information from /_cat/allocation endpoint:\n")
 }
 
 // TestSearchIndexTool asserts SearchIndexTool finds agent matches in dev.
 func (s *E2ESuite) TestSearchIndexTool() {
-	text := s.callTool("SearchIndexTool", map[string]any{
+	text := s.callTool(indices.ToolNameSearchIndex, map[string]any{
 		"index":     "dev",
 		"query_dsl": `{"query":{"match":{"description":"agent"}}}`,
 		"size":      5,
@@ -173,31 +175,31 @@ func (s *E2ESuite) TestSearchIndexTool() {
 // name list. The stand's cluster name is whatever the container reports, so
 // the assertion is on the JSON array being non-empty, not on a name.
 func (s *E2ESuite) TestListClustersTool() {
-	text := s.callTool("ListClustersTool", map[string]any{}, "Available clusters:\n")
+	text := s.callTool(cluster.ToolNameListClusters, map[string]any{}, "Available clusters:\n")
 	list := strings.TrimPrefix(text, "Available clusters:\n")
 	s.True(strings.HasPrefix(list, "[") && list != "[]", "ListClustersTool: cluster names must be a non-empty JSON array, got %q", list)
 }
 
 // TestGetClusterStateTool asserts GetClusterStateTool returns the state.
 func (s *E2ESuite) TestGetClusterStateTool() {
-	text := s.callTool("GetClusterStateTool", map[string]any{}, "Cluster state information:\n")
+	text := s.callTool(cluster.ToolNameGetClusterState, map[string]any{}, "Cluster state information:\n")
 	s.Contains(text, "cluster_name", "GetClusterStateTool: response must contain cluster_name")
 }
 
 // TestCatNodesTool asserts CatNodesTool returns the node table.
 func (s *E2ESuite) TestCatNodesTool() {
-	text := s.callTool("CatNodesTool", map[string]any{}, "Node information for the cluster:\n")
+	text := s.callTool(cluster.ToolNameCatNodes, map[string]any{}, "Node information for the cluster:\n")
 	s.Contains(text, " | ", "CatNodesTool: response must contain a pipe-delimited table")
 }
 
 // TestGetNodesTool asserts GetNodesTool returns detailed node information.
 func (s *E2ESuite) TestGetNodesTool() {
-	s.callTool("GetNodesTool", map[string]any{}, "Detailed node information for all nodes:\n")
+	s.callTool(cluster.ToolNameGetNodes, map[string]any{}, "Detailed node information for all nodes:\n")
 }
 
 // TestGetNodesHotThreadsTool asserts GetNodesHotThreadsTool returns the text.
 func (s *E2ESuite) TestGetNodesHotThreadsTool() {
-	text := s.callTool("GetNodesHotThreadsTool", map[string]any{}, "Hot threads information from /_nodes/hot_threads endpoint:\n")
+	text := s.callTool(cluster.ToolNameGetNodesHotThreads, map[string]any{}, "Hot threads information from /_nodes/hot_threads endpoint:\n")
 	s.Contains(text, "Hot threads", "GetNodesHotThreadsTool: response must contain the hot threads text")
 }
 
@@ -208,7 +210,7 @@ func (s *E2ESuite) TestGetLongRunningTasksTool() {
 	t := s.T()
 	t.Helper()
 	req := mcp.CallToolRequest{}
-	req.Params.Name = "GetLongRunningTasksTool"
+	req.Params.Name = cluster.ToolNameGetLongRunningTasks
 	req.Params.Arguments = map[string]any{}
 	result, err := s.client.CallTool(s.ctx, req)
 	s.Require().NoError(err, "GetLongRunningTasksTool: CallTool error")
@@ -226,7 +228,7 @@ func (s *E2ESuite) TestGetQueryInsightsTool() {
 	t := s.T()
 	t.Helper()
 	req := mcp.CallToolRequest{}
-	req.Params.Name = "GetQueryInsightsTool"
+	req.Params.Name = cluster.ToolNameGetQueryInsights
 	req.Params.Arguments = map[string]any{}
 	result, err := s.client.CallTool(s.ctx, req)
 	s.Require().NoError(err, "GetQueryInsightsTool: CallTool error")

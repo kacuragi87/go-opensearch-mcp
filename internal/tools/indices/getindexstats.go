@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetIndexStats = "GetIndexStatsTool"
+const ToolNameGetIndexStats = "GetIndexStatsTool"
 
 // toolGetIndexStats builds the tool definition. The schema mirrors the Python
 // GetIndexStatsArgs: index (string, required), metric (string, optional).
 func toolGetIndexStats() mcp.Tool {
-	return mcp.NewTool(toolNameGetIndexStats,
+	return mcp.NewTool(ToolNameGetIndexStats,
 		mcp.WithDescription("Gets statistics about an index including document count, store size, indexing and search performance metrics. Can be filtered to specific metrics."),
 		mcp.WithString("index",
 			mcp.Description("The name of the index to get statistics for. Wildcards are supported."),

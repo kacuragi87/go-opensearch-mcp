@@ -11,13 +11,13 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameSearchIndex = "SearchIndexTool"
+const ToolNameSearchIndex = "SearchIndexTool"
 
 // toolSearchIndex builds the tool definition. The schema mirrors the Python
 // SearchIndexArgs: index (string, required), query_dsl (any), format (string,
 // default "json"), size (number, default 10).
 func toolSearchIndex() mcp.Tool {
-	return mcp.NewTool(toolNameSearchIndex,
+	return mcp.NewTool(ToolNameSearchIndex,
 		mcp.WithDescription("Searches an index using a query written in query domain-specific language (DSL) in OpenSearch. PREREQUISITE: You need to know the mappings of the index before constructing queries."),
 		mcp.WithString("index",
 			mcp.Description("The name of the index to search in"),

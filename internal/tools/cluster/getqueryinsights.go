@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetQueryInsights = "GetQueryInsightsTool"
+const ToolNameGetQueryInsights = "GetQueryInsightsTool"
 
 // toolGetQueryInsights builds the tool definition. The Python
 // GetQueryInsightsArgs has no parameters.
 func toolGetQueryInsights() mcp.Tool {
-	return mcp.NewTool(toolNameGetQueryInsights,
+	return mcp.NewTool(ToolNameGetQueryInsights,
 		mcp.WithDescription("Gets query insights from the /_insights/top_queries endpoint, showing information about query patterns and performance."),
 	)
 }

@@ -9,7 +9,7 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetShards = "GetShardsTool"
+const ToolNameGetShards = "GetShardsTool"
 
 // shardColumns is the fixed pipe-table header from the Python get_shards_tool.
 var shardColumns = []string{"index", "shard", "prirep", "state", "docs", "store", "ip", "node"}
@@ -17,7 +17,7 @@ var shardColumns = []string{"index", "shard", "prirep", "state", "docs", "store"
 // toolGetShards builds the tool definition. The schema mirrors the Python
 // GetShardsArgs: index (string, required).
 func toolGetShards() mcp.Tool {
-	return mcp.NewTool(toolNameGetShards,
+	return mcp.NewTool(ToolNameGetShards,
 		mcp.WithDescription("Gets information about shards in OpenSearch"),
 		mcp.WithString("index",
 			mcp.Description("The name of the index to get shard information for"),

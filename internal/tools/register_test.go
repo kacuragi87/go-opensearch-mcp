@@ -52,13 +52,13 @@ func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 	tools.Register(s, c, cfg)
 
 	tcr := mcp.CallToolRequest{}
-	tcr.Params.Name = "SearchIndexTool"
+	tcr.Params.Name = indices.ToolNameSearchIndex
 	tcr.Params.Arguments = map[string]any{
 		"index":     "my-index",
 		"query_dsl": `{"match_all":{}}`,
 		"size":      500,
 	}
-	tool := s.ListTools()["SearchIndexTool"]
+	tool := s.ListTools()[indices.ToolNameSearchIndex]
 	if tool == nil {
 		t.Fatal("SearchIndexTool not registered")
 	}

@@ -9,7 +9,7 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetSegments = "GetSegmentsTool"
+const ToolNameGetSegments = "GetSegmentsTool"
 
 // segmentColumns is the fixed pipe-table header from the Python
 // get_segments_tool.
@@ -23,7 +23,7 @@ var segmentColumns = []string{
 // toolGetSegments builds the tool definition. The schema mirrors the Python
 // GetSegmentsArgs: index (string, optional).
 func toolGetSegments() mcp.Tool {
-	return mcp.NewTool(toolNameGetSegments,
+	return mcp.NewTool(ToolNameGetSegments,
 		mcp.WithDescription("Gets information about Lucene segments in indices, including memory usage, document counts, and segment sizes. Can be filtered by specific indices."),
 		mcp.WithString("index",
 			mcp.Description("Limit the information returned to the specified indices. If not provided, returns segments for all indices."),

@@ -79,7 +79,7 @@ func TestIndicesIntegration(t *testing.T) {
 	c := integrationClient(t)
 	index := firstIndexName(t, c)
 
-	t.Run("ListIndexTool", func(t *testing.T) {
+	t.Run(ToolNameListIndex, func(t *testing.T) {
 		text := callTool(t, toolListIndexHandler, c, map[string]any{"include_detail": false})
 		if !strings.HasPrefix(text, "Indices:\n") {
 			t.Errorf("text = %q; want the Indices: prefix", text)
@@ -93,21 +93,21 @@ func TestIndicesIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("IndexMappingTool", func(t *testing.T) {
+	t.Run(ToolNameIndexMapping, func(t *testing.T) {
 		text := callTool(t, toolIndexMappingHandler, c, map[string]any{"index": index})
 		if !strings.HasPrefix(text, "Mapping for "+index+":\n") {
 			t.Errorf("text = %q; want the Mapping prefix", text)
 		}
 	})
 
-	t.Run("GetIndexInfoTool", func(t *testing.T) {
+	t.Run(ToolNameGetIndexInfo, func(t *testing.T) {
 		text := callTool(t, toolGetIndexInfoHandler, c, map[string]any{"index": index})
 		if !strings.HasPrefix(text, "Detailed information for index: "+index+":\n") {
 			t.Errorf("text = %q; want the detailed-information prefix", text)
 		}
 	})
 
-	t.Run("GetIndexStatsTool", func(t *testing.T) {
+	t.Run(ToolNameGetIndexStats, func(t *testing.T) {
 		text := callTool(t, toolGetIndexStatsHandler, c, map[string]any{"index": index})
 		if !strings.HasPrefix(text, "Statistics for index: "+index+":\n") {
 			t.Errorf("text = %q; want the statistics prefix", text)
@@ -121,7 +121,7 @@ func TestIndicesIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetShardsTool", func(t *testing.T) {
+	t.Run(ToolNameGetShards, func(t *testing.T) {
 		text := callTool(t, toolGetShardsHandler, c, map[string]any{"index": index})
 		if !strings.HasPrefix(text, "index | shard | prirep | state | docs | store | ip | node\n") {
 			t.Errorf("text = %q; want the shard table header", text)
@@ -131,7 +131,7 @@ func TestIndicesIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetSegmentsTool", func(t *testing.T) {
+	t.Run(ToolNameGetSegments, func(t *testing.T) {
 		text := callTool(t, toolGetSegmentsHandler, c, map[string]any{"index": index})
 		if !strings.HasPrefix(text, "Segment information for index: "+index+":\n") {
 			t.Errorf("text = %q; want the segment message", text)
@@ -148,7 +148,7 @@ func TestIndicesIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("GetAllocationTool", func(t *testing.T) {
+	t.Run(ToolNameGetAllocation, func(t *testing.T) {
 		text := callTool(t, toolGetAllocationHandler, c, nil)
 		if !strings.HasPrefix(text, "Allocation information from /_cat/allocation endpoint:\n") {
 			t.Errorf("text = %q; want the allocation message", text)

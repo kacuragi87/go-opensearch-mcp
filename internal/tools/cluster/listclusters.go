@@ -8,12 +8,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameListClusters = "ListClustersTool"
+const ToolNameListClusters = "ListClustersTool"
 
 // toolListClusters builds the tool definition. The Python ListClustersArgs has
 // no parameters.
 func toolListClusters() mcp.Tool {
-	return mcp.NewTool(toolNameListClusters,
+	return mcp.NewTool(ToolNameListClusters,
 		mcp.WithDescription("Lists all available OpenSearch clusters configured in the server. Returns the cluster names that can be used with other tools."),
 	)
 }

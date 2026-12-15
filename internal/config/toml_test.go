@@ -1,6 +1,7 @@
 package config
 
 import (
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,7 +31,7 @@ func TestLoadFullFile(t *testing.T) {
 	if !cfg.Tools.AllowWrite {
 		t.Error("allow_write should be true")
 	}
-	if cfg.Tools.Categories["finops"].Tools[1] != "GetAllocationTool" {
+	if cfg.Tools.Categories["finops"].Tools[1] != indices.ToolNameGetAllocation {
 		t.Errorf("finops category = %+v", cfg.Tools.Categories["finops"])
 	}
 	if v := cfg.Tools.Indices.SearchIndex.MaxSizeLimit; v == nil || *v != 20 {
@@ -42,7 +43,7 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.CACertPath != "/certs/ca.crt" {
 		t.Errorf("ca_cert_path = %q", cfg.OpenSearch.CACertPath)
 	}
-	if !equalSlices(cfg.Tools.DisabledTools, []string{"GetSegmentsTool"}) {
+	if !equalSlices(cfg.Tools.DisabledTools, []string{indices.ToolNameGetSegments}) {
 		t.Errorf("disabled_tools = %v", cfg.Tools.DisabledTools)
 	}
 }

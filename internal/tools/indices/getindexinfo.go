@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetIndexInfo = "GetIndexInfoTool"
+const ToolNameGetIndexInfo = "GetIndexInfoTool"
 
 // toolGetIndexInfo builds the tool definition. The schema mirrors the Python
 // GetIndexInfoArgs: index (string, required, wildcards supported).
 func toolGetIndexInfo() mcp.Tool {
-	return mcp.NewTool(toolNameGetIndexInfo,
+	return mcp.NewTool(ToolNameGetIndexInfo,
 		mcp.WithDescription("Gets detailed information about an index including mappings, settings, and aliases. Supports wildcards in index names."),
 		mcp.WithString("index",
 			mcp.Description("The name of the index to get detailed information for. Wildcards are supported."),

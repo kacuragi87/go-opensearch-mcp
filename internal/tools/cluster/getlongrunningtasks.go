@@ -11,12 +11,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetLongRunningTasks = "GetLongRunningTasksTool"
+const ToolNameGetLongRunningTasks = "GetLongRunningTasksTool"
 
 // toolGetLongRunningTasks builds the tool definition. The schema mirrors the
 // Python GetLongRunningTasksArgs: limit (number, default 10).
 func toolGetLongRunningTasks() mcp.Tool {
-	return mcp.NewTool(toolNameGetLongRunningTasks,
+	return mcp.NewTool(ToolNameGetLongRunningTasks,
 		mcp.WithDescription("Gets information about long-running tasks in the cluster, sorted by running time in descending order."),
 		mcp.WithNumber("limit",
 			mcp.Description("The maximum number of tasks to return. Default is 10."),

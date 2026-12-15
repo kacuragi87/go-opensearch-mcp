@@ -7,13 +7,13 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetClusterState = "GetClusterStateTool"
+const ToolNameGetClusterState = "GetClusterStateTool"
 
 // toolGetClusterState builds the tool definition. The schema mirrors the
 // Python GetClusterStateArgs: metric (string, optional), index (string,
 // optional).
 func toolGetClusterState() mcp.Tool {
-	return mcp.NewTool(toolNameGetClusterState,
+	return mcp.NewTool(ToolNameGetClusterState,
 		mcp.WithDescription("Gets the current state of the cluster including node information, index settings, and more. Can be filtered by specific metrics and indices."),
 		mcp.WithString("metric",
 			mcp.Description("Limit the information returned to the specified metrics. Options include: _all, blocks, metadata, nodes, routing_table, routing_nodes, master_node, version"),

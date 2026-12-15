@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -371,7 +372,7 @@ func TestListIndexFallbackResolveFailureIsAnError(t *testing.T) {
 
 func TestListIndexSchemaParity(t *testing.T) {
 	tool := toolListIndex()
-	if tool.Name != "ListIndexTool" {
+	if tool.Name != ToolNameListIndex {
 		t.Errorf("name = %q", tool.Name)
 	}
 	schema, err := json.Marshal(tool.InputSchema)
@@ -452,7 +453,7 @@ func TestRegisterAddsListIndexTool(t *testing.T) {
 	if len(tools) != 8 {
 		t.Fatalf("registered %d tools; want 8 (indices group)", len(tools))
 	}
-	for _, name := range []string{toolNameListIndex, toolNameIndexMapping, toolNameGetIndexInfo, toolNameGetIndexStats, toolNameGetShards, toolNameGetSegments, toolNameGetAllocation, toolNameSearchIndex} {
+	for _, name := range []string{ToolNameListIndex, ToolNameIndexMapping, ToolNameGetIndexInfo, ToolNameGetIndexStats, ToolNameGetShards, ToolNameGetSegments, ToolNameGetAllocation, ToolNameSearchIndex} {
 		if _, ok := tools[name]; !ok {
 			t.Errorf("registered tools = %v; want %s", tools, name)
 		}
@@ -533,7 +534,7 @@ func callSearchRaw(t *testing.T, client *client.Client, args map[string]any) (st
 	if err != nil {
 		t.Fatalf("marshal args: %v", err)
 	}
-	wire := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"SearchIndexTool","arguments":` + string(argJSON) + `}}`
+	wire := fmt.Sprintf(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}`, ToolNameSearchIndex, string(argJSON))
 	var tcr mcp.CallToolRequest
 	if err := json.Unmarshal([]byte(wire), &tcr); err != nil {
 		t.Fatalf("unmarshal wire: %v", err)

@@ -10,12 +10,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameCatNodes = "CatNodesTool"
+const ToolNameCatNodes = "CatNodesTool"
 
 // toolCatNodes builds the tool definition. The schema mirrors the Python
 // CatNodesArgs: metrics (string, optional).
 func toolCatNodes() mcp.Tool {
-	return mcp.NewTool(toolNameCatNodes,
+	return mcp.NewTool(ToolNameCatNodes,
 		mcp.WithDescription("Lists node-level information, including node roles and load metrics. Gets information about nodes metrics in the OpenSearch cluster, including system metrics pid, name, cluster_manager, ip, port, version, build, jdk, along with disk, heap, ram, and file_desc. Can be filtered to specific metrics."),
 		mcp.WithString("metrics",
 			mcp.Description("A comma-separated list of metrics to display. Available metrics include: id, name, ip, port, role, master, heap.percent, ram.percent, cpu, load_1m, load_5m, load_15m, disk.total, disk.used, disk.avail, disk.used_percent"),

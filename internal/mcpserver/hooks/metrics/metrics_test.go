@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"fmt"
+	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,7 +31,7 @@ func TestCounterNamesUnchanged(t *testing.T) {
 		hook(ctx, nil, &mcp.ListToolsRequest{}, &mcp.ListToolsResult{})
 	}
 	callReq := &mcp.CallToolRequest{}
-	callReq.Params.Name = "ListIndexTool"
+	callReq.Params.Name = indices.ToolNameListIndex
 	callResult := &mcp.CallToolResult{}
 	for _, hook := range hooks.OnAfterCallTool {
 		hook(ctx, nil, callReq, callResult)
@@ -57,7 +59,7 @@ func TestCounterNamesUnchanged(t *testing.T) {
 	body := bodyOf(t, m)
 	for _, name := range []string{
 		"mcp_opensearch_list_tools_total",
-		`mcp_opensearch_call_tool_total{name="ListIndexTool",is_error="false"}`,
+		fmt.Sprintf(`mcp_opensearch_call_tool_total{name=%q,is_error="false"}`, indices.ToolNameListIndex),
 		`mcp_opensearch_error_total{method="tools/call",error="boom"}`,
 		`mcp_opensearch_get_prompt_total{name="p"}`,
 		`mcp_opensearch_read_resource_total{uri="file:///x"}`,

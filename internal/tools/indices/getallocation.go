@@ -11,12 +11,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetAllocation = "GetAllocationTool"
+const ToolNameGetAllocation = "GetAllocationTool"
 
 // toolGetAllocation builds the tool definition. The Python GetAllocationArgs
 // has no parameters.
 func toolGetAllocation() mcp.Tool {
-	return mcp.NewTool(toolNameGetAllocation,
+	return mcp.NewTool(ToolNameGetAllocation,
 		mcp.WithDescription("Gets information about shard allocation across nodes in the cluster from the /_cat/allocation endpoint."),
 	)
 }

@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetNodes = "GetNodesTool"
+const ToolNameGetNodes = "GetNodesTool"
 
 // toolGetNodes builds the tool definition. The schema mirrors the Python
 // GetNodesArgs: node_id (string, optional), metric (string, optional).
 func toolGetNodes() mcp.Tool {
-	return mcp.NewTool(toolNameGetNodes,
+	return mcp.NewTool(ToolNameGetNodes,
 		mcp.WithDescription("Gets detailed information about nodes in the OpenSearch cluster, including static information like host system details, JVM info, processor type, node settings, thread pools, installed plugins, and more. Can be filtered by specific nodes and metrics."),
 		mcp.WithString("node_id",
 			mcp.Description("A comma-separated list of node IDs or names to limit the returned information. Supports node filters like _local, _master, master:true, data:false, etc. Defaults to _all."),

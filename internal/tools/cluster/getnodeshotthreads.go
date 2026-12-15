@@ -7,12 +7,12 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
-const toolNameGetNodesHotThreads = "GetNodesHotThreadsTool"
+const ToolNameGetNodesHotThreads = "GetNodesHotThreadsTool"
 
 // toolGetNodesHotThreads builds the tool definition. The Python
 // GetNodesHotThreadsArgs has no parameters.
 func toolGetNodesHotThreads() mcp.Tool {
-	return mcp.NewTool(toolNameGetNodesHotThreads,
+	return mcp.NewTool(ToolNameGetNodesHotThreads,
 		mcp.WithDescription("Gets information about hot threads in the cluster nodes from the /_nodes/hot_threads endpoint."),
 	)
 }
