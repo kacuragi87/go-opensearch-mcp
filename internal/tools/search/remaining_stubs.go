@@ -8,11 +8,6 @@ import (
 )
 
 const (
-	ToolNameGetJudgmentList            = "GetJudgmentListTool"
-	ToolNameCreateJudgmentList         = "CreateJudgmentListTool"
-	ToolNameCreateUBIJudgmentList      = "CreateUBIJudgmentListTool"
-	ToolNameCreateLLMJudgmentList      = "CreateLLMJudgmentListTool"
-	ToolNameDeleteJudgmentList         = "DeleteJudgmentListTool"
 	ToolNameCreateSearchConfiguration  = "CreateSearchConfigurationTool"
 	ToolNameGetSearchConfiguration     = "GetSearchConfigurationTool"
 	ToolNameDeleteSearchConfiguration  = "DeleteSearchConfigurationTool"
@@ -22,11 +17,6 @@ const (
 	ToolNameSearchExperiments          = "SearchExperimentsTool"
 )
 
-func toolGetJudgmentList() mcp.Tool              { return mcp.NewTool(ToolNameGetJudgmentList, mcp.WithDescription("stub")) }
-func toolCreateJudgmentList() mcp.Tool           { return mcp.NewTool(ToolNameCreateJudgmentList, mcp.WithDescription("stub")) }
-func toolCreateUBIJudgmentList() mcp.Tool        { return mcp.NewTool(ToolNameCreateUBIJudgmentList, mcp.WithDescription("stub")) }
-func toolCreateLLMJudgmentList() mcp.Tool        { return mcp.NewTool(ToolNameCreateLLMJudgmentList, mcp.WithDescription("stub")) }
-func toolDeleteJudgmentList() mcp.Tool           { return mcp.NewTool(ToolNameDeleteJudgmentList, mcp.WithDescription("stub")) }
 func toolCreateSearchConfiguration() mcp.Tool    { return mcp.NewTool(ToolNameCreateSearchConfiguration, mcp.WithDescription("stub")) }
 func toolGetSearchConfiguration() mcp.Tool       { return mcp.NewTool(ToolNameGetSearchConfiguration, mcp.WithDescription("stub")) }
 func toolDeleteSearchConfiguration() mcp.Tool    { return mcp.NewTool(ToolNameDeleteSearchConfiguration, mcp.WithDescription("stub")) }
@@ -35,11 +25,6 @@ func toolSearchSearchConfigurations() mcp.Tool   { return mcp.NewTool(ToolNameSe
 func toolSearchJudgments() mcp.Tool              { return mcp.NewTool(ToolNameSearchJudgments, mcp.WithDescription("stub")) }
 func toolSearchExperiments() mcp.Tool            { return mcp.NewTool(ToolNameSearchExperiments, mcp.WithDescription("stub")) }
 
-func toolGetJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolCreateJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolCreateUBIJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolCreateLLMJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolDeleteJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolCreateSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolGetSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolDeleteSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
