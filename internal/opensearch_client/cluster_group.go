@@ -2,7 +2,11 @@ package opensearch_client
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/url"
 
+	opensearch "github.com/opensearch-project/opensearch-go/v4"
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
 )
 
@@ -83,4 +87,46 @@ func (c *Client) ClusterName(ctx context.Context) (string, error) {
 		return "", err
 	}
 	return resp.ClusterName, nil
+}
+
+// HotThreadsRaw returns the raw body of GET /_nodes/hot_threads. The endpoint
+// answers text, not JSON — the bytes go to the tool verbatim.
+func (c *Client) HotThreadsRaw(ctx context.Context) ([]byte, error) {
+	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
+		return c.api.Nodes.HotThreads(ctx, &opensearchapi.NodesHotThreadsReq{})
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
+}
+
+// insightsReq is GET /_insights/top_queries: the SDK generates no typed method
+// for this endpoint (Python calls it via transport.perform_request for the
+// same reason), so the wrapper builds the request itself. The path is relative
+// — the transport prepends the base URL, as with every SDK request.
+type insightsReq struct{}
+
+func (insightsReq) GetRequest(method string) (*http.Request, error) {
+	return &http.Request{
+		Method:     method,
+		URL:        &url.URL{Path: "/_insights/top_queries"},
+		Proto:      "HTTP/1.1",
+		ProtoMajor: 1,
+		ProtoMinor: 1,
+		Header:     make(http.Header),
+	}, nil
+}
+
+// QueryInsightsRaw returns the raw body of GET /_insights/top_queries.
+func (c *Client) QueryInsightsRaw(ctx context.Context) ([]byte, error) {
+	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
+		return c.api.Client.Do(ctx, http.MethodGet, insightsReq{}, nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
 }

@@ -178,6 +178,37 @@ func do[T inspectable](ctx context.Context, run func(ctx context.Context) (T, er
 	return zero, NewError(ErrUpstream, 0, "", err)
 }
 
+// doRaw normalizes a failure for calls that return *opensearch.Response
+// directly — the endpoints do[T] cannot serve: /_nodes/hot_threads (the SDK
+// method returns the raw response, text not JSON) and /_insights/top_queries
+// (the SDK generates no typed method). The contract is do[T]'s: a non-2xx
+// status maps through errorTypeForStatus, a deadline stays ErrTimeout,
+// everything else is ErrUpstream.
+func doRaw(ctx context.Context, run func(ctx context.Context) (*opensearch.Response, error)) (*opensearch.Response, error) {
+	resp, err := run(ctx)
+	if err == nil && resp != nil && resp.IsError() {
+		// The raw insights path passes a nil data pointer, so the SDK's Do
+		// returns the response without mapping the error; ParseError turns
+		// the error body into the SDK's typed error. (The SDK's own
+		// HotThreads already applies ParseError, so this branch only fires
+		// for the insights path.)
+		err = opensearch.ParseError(resp)
+	}
+	if err != nil {
+		if resp != nil && resp.StatusCode >= 100 {
+			if t := errorTypeForStatus(resp.StatusCode); t != "" {
+				return resp, NewError(t, resp.StatusCode,
+					fmt.Sprintf("HTTP %d: %v", resp.StatusCode, err), err)
+			}
+		}
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, NewError(ErrTimeout, 0, "", err)
+		}
+		return nil, NewError(ErrUpstream, 0, "", err)
+	}
+	return resp, nil
+}
+
 // splitOrNil splits a comma-separated request parameter into the SDK's slice
 // field, mapping the empty string to nil so the SDK omits the parameter
 // instead of sending an empty element. Every group's wrappers share it.

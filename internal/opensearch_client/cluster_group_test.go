@@ -2,6 +2,7 @@ package opensearch_client
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -137,5 +138,99 @@ func TestClusterName(t *testing.T) {
 	}
 	if name != "docker-cluster" {
 		t.Errorf("name = %q; want docker-cluster", name)
+	}
+}
+
+// TestHotThreadsRaw pins the text endpoint: the response body goes through
+// verbatim, and an error status maps through the typed-error contract like
+// do[T] does.
+func TestHotThreadsRaw(t *testing.T) {
+	body := "Hot threads API header [type = cpu]\n  \"quoted\" line"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_nodes/hot_threads" {
+			t.Errorf("path = %q; want /_nodes/hot_threads", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	got, err := c.HotThreadsRaw(context.Background())
+	if err != nil {
+		t.Fatalf("HotThreadsRaw: %v", err)
+	}
+	if string(got) != body {
+		t.Errorf("body = %q; want %q", got, body)
+	}
+}
+
+// TestQueryInsightsRaw pins the endpoint with no SDK typed method.
+func TestQueryInsightsRaw(t *testing.T) {
+	body := `{"top_queries":[]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/_insights/top_queries" {
+			t.Errorf("path = %q; want /_insights/top_queries", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+
+	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	got, err := c.QueryInsightsRaw(context.Background())
+	if err != nil {
+		t.Fatalf("QueryInsightsRaw: %v", err)
+	}
+	if string(got) != body {
+		t.Errorf("body = %q; want %q", got, body)
+	}
+}
+
+// TestRawWrappersErrorMapping pins that an error status maps through the
+// typed-error contract: Type ErrNotFound, Status 404 (errors.As).
+func TestRawWrappersErrorMapping(t *testing.T) {
+	errBody := `{"error":"index_not_found_exception","status":404}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(errBody))
+	}))
+	defer srv.Close()
+
+	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	for name, run := range map[string]func() error{
+		"HotThreadsRaw":    func() error { _, err := c.HotThreadsRaw(context.Background()); return err },
+		"QueryInsightsRaw": func() error { _, err := c.QueryInsightsRaw(context.Background()); return err },
+	} {
+		err := run()
+		if err == nil {
+			t.Fatalf("%s: expected an error, got nil", name)
+		}
+		var typed *Error
+		if !errors.As(err, &typed) {
+			t.Fatalf("%s: error %v is not *Error", name, err)
+		}
+		if typed.Type != ErrNotFound {
+			t.Errorf("%s: type = %q; want %q", name, typed.Type, ErrNotFound)
+		}
+		if typed.Status != 404 {
+			t.Errorf("%s: status = %d; want 404", name, typed.Status)
+		}
 	}
 }
