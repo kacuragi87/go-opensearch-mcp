@@ -8,26 +8,17 @@ import (
 )
 
 const (
-	ToolNameCreateSearchConfiguration  = "CreateSearchConfigurationTool"
-	ToolNameGetSearchConfiguration     = "GetSearchConfigurationTool"
-	ToolNameDeleteSearchConfiguration  = "DeleteSearchConfigurationTool"
 	ToolNameSearchQuerySets            = "SearchQuerySetsTool"
 	ToolNameSearchSearchConfigurations = "SearchSearchConfigurationsTool"
 	ToolNameSearchJudgments            = "SearchJudgmentsTool"
 	ToolNameSearchExperiments          = "SearchExperimentsTool"
 )
 
-func toolCreateSearchConfiguration() mcp.Tool    { return mcp.NewTool(ToolNameCreateSearchConfiguration, mcp.WithDescription("stub")) }
-func toolGetSearchConfiguration() mcp.Tool       { return mcp.NewTool(ToolNameGetSearchConfiguration, mcp.WithDescription("stub")) }
-func toolDeleteSearchConfiguration() mcp.Tool    { return mcp.NewTool(ToolNameDeleteSearchConfiguration, mcp.WithDescription("stub")) }
 func toolSearchQuerySets() mcp.Tool              { return mcp.NewTool(ToolNameSearchQuerySets, mcp.WithDescription("stub")) }
 func toolSearchSearchConfigurations() mcp.Tool   { return mcp.NewTool(ToolNameSearchSearchConfigurations, mcp.WithDescription("stub")) }
 func toolSearchJudgments() mcp.Tool              { return mcp.NewTool(ToolNameSearchJudgments, mcp.WithDescription("stub")) }
 func toolSearchExperiments() mcp.Tool            { return mcp.NewTool(ToolNameSearchExperiments, mcp.WithDescription("stub")) }
 
-func toolCreateSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolGetSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolDeleteSearchConfigurationHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolSearchQuerySetsHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolSearchSearchConfigurationsHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolSearchJudgmentsHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
