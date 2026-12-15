@@ -234,3 +234,30 @@ func TestRawWrappersErrorMapping(t *testing.T) {
 		}
 	}
 }
+
+// TestClusterStateRawIndexWithoutMetric pins the argument mapping: index
+// without metric is rejected by the SDK path builder before any HTTP request,
+// and the wrapper classifies it as ErrValidation — a caller-argument failure,
+// not an upstream one (error_type is a closed contract set).
+func TestClusterStateRawIndexWithoutMetric(t *testing.T) {
+	c, err := New(Config{URL: []string{"http://127.0.0.1:1"}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer c.Close()
+
+	_, err = c.ClusterStateRaw(context.Background(), "", "dev")
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	var typed *Error
+	if !errors.As(err, &typed) {
+		t.Fatalf("error %v is not *Error", err)
+	}
+	if typed.Type != ErrValidation {
+		t.Errorf("type = %q; want %q", typed.Type, ErrValidation)
+	}
+	if typed.Status != 0 {
+		t.Errorf("status = %d; want 0 (no request was made)", typed.Status)
+	}
+}

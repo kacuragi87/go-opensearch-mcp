@@ -2,9 +2,12 @@ package opensearch_client
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	opensearch "github.com/opensearch-project/opensearch-go/v4"
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
@@ -22,6 +25,15 @@ func (c *Client) ClusterStateRaw(ctx context.Context, metric, index string) ([]b
 		return c.api.Cluster.State(ctx, &req)
 	})
 	if err != nil {
+		// The SDK path builder rejects index-without-metric before any HTTP
+		// request; that is a caller-argument failure, not an upstream one, so
+		// it is re-labelled ErrValidation — error_type is a closed contract set.
+		// The SDK's message surfaces through the wrapped cause, not Message.
+		var typed *Error
+		if errors.As(err, &typed) && typed.Status == 0 &&
+			strings.Contains(fmt.Sprint(typed.Err), "ClusterStatePath.Index requires ClusterStatePath.Metric") {
+			return nil, NewError(ErrValidation, 0, "index requires metric", err)
+		}
 		return nil, err
 	}
 	return resp.Inspect().Response.HijackBody(), nil
