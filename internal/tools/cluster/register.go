@@ -30,4 +30,10 @@ func Register(s *mcpgo.MCPServer, c *client.Client) {
 	s.AddTool(toolGetLongRunningTasks(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolGetLongRunningTasksHandler(ctx, c, tcr)
 	})
+	s.AddTool(toolGetNodesHotThreads(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGetNodesHotThreadsHandler(ctx, c, tcr)
+	})
+	s.AddTool(toolGetQueryInsights(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGetQueryInsightsHandler(ctx, c, tcr)
+	})
 }

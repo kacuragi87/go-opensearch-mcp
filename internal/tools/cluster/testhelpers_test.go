@@ -123,3 +123,19 @@ func textOf(t *testing.T, res *mcp.CallToolResult) (string, bool) {
 	}
 	return tc.Text, res.IsError
 }
+
+// clientNewVersionBroken builds a client whose GET / answers 500, so the
+// version probe fails and CheckVersion fails open (the request still runs).
+func clientNewVersionBroken(t *testing.T, fc *fakeCluster) (*client.Client, error) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"probe failed"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := client.New(opensearchConfigFor(srv.URL), nil)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}

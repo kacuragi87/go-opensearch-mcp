@@ -120,7 +120,7 @@ func (s *E2ESuite) TearDownSuite() {
 func (s *E2ESuite) TestListTools() {
 	toolsResult, err := s.client.ListTools(s.ctx, mcp.ListToolsRequest{})
 	s.Require().NoError(err, "list tools")
-	s.Len(toolsResult.Tools, 13, "tools/list must return 13 tools")
+	s.Len(toolsResult.Tools, 15, "tools/list must return 15 tools")
 }
 
 // TestListIndexTool asserts ListIndexTool returns index names including dev.
