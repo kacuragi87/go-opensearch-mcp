@@ -1,9 +1,11 @@
 // Package opensearch_client is a thin seam over the official OpenSearch SDK
 // (github.com/opensearch-project/opensearch-go/v4). There is no client of our
-// own and no request type of our own: every cluster call goes through an SDK
-// method (client.Cat.Indices, client.Indices.Get, ...). The package only does
-// two things: turn Config into the SDK's config and offer domain wrappers such
-// as ListIndices on top.
+// own; every cluster call goes through an SDK method (client.Cat.Indices,
+// client.Indices.Get, ...), with one documented exception: /_insights/top_queries
+// has no generated method, so QueryInsightsRaw builds its request itself
+// (insightsReq in cluster_group.go). The package only does two things: turn
+// Config into the SDK's config and offer domain wrappers such as ListIndices on
+// top.
 package opensearch_client
 
 import (

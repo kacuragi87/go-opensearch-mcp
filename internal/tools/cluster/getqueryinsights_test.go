@@ -38,8 +38,9 @@ func TestGetQueryInsightsToolVersionGate(t *testing.T) {
 	t.Run("probe failure fails open", func(t *testing.T) {
 		// The version probe answers 500: CheckVersion fails open, the tool
 		// runs, and the insights call's own error surfaces as a tool error.
-		fc := startCluster(t, "", map[string]string{})
-		c, err := clientNewVersionBroken(t, fc)
+		// The assertion pins fail-open: the error names the 500 (the request
+		// ran), not the version gate.
+		c, err := clientNewVersionBroken(t)
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -47,6 +48,12 @@ func TestGetQueryInsightsToolVersionGate(t *testing.T) {
 		text, isError := call(t, toolGetQueryInsightsHandler, c, nil)
 		if !isError {
 			t.Errorf("text = %q; want a tool error from the failed insights call", text)
+		}
+		if strings.Contains(text, "below the required") {
+			t.Errorf("text = %q; the version gate must fail open, not block", text)
+		}
+		if !strings.Contains(text, "500") {
+			t.Errorf("text = %q; want the request's own 500 error", text)
 		}
 	})
 }

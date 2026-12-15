@@ -116,7 +116,7 @@ func (s *E2ESuite) TearDownSuite() {
 	}
 }
 
-// TestListTools asserts the server lists all 8 indices-group tools.
+// TestListTools asserts the server lists all 15 tools (indices + cluster groups).
 func (s *E2ESuite) TestListTools() {
 	toolsResult, err := s.client.ListTools(s.ctx, mcp.ListToolsRequest{})
 	s.Require().NoError(err, "list tools")

@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"strings"
 	"testing"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
@@ -30,8 +31,9 @@ func TestListClustersToolUnreachable(t *testing.T) {
 	if !isError {
 		t.Fatalf("text = %q; want a tool error", text)
 	}
-	if text == "" {
-		t.Error("tool error has no message")
+	// The error must name the connection failure, not just be non-empty.
+	if !strings.Contains(text, "connection refused") && !strings.Contains(text, "upstream") {
+		t.Errorf("text = %q; want it to name the connection failure", text)
 	}
 }
 
