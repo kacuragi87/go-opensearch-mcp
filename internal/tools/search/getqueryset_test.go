@@ -173,5 +173,3 @@ func TestDeleteQuerySet(t *testing.T) {
 		}
 	})
 }
-
-// Ensure the client import is used.

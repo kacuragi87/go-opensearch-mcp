@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,20 +25,11 @@ func opensearchConfigFor(url string) client.Config {
 // fakeCluster is an httptest stand-in for a cluster, adapted from the indices
 // package's fakeCluster: GET / answers the version probe and cluster name,
 // every other path answers the body registered for it in bodies (text bodies
-// allowed). Requests are recorded in arrival order so a test can assert which
-// endpoint the tool hit.
+// allowed).
 type fakeCluster struct {
-	mu      sync.Mutex
-	seen    []recordedRequest
 	bodies  map[string]string
 	version string
 	server  *httptest.Server
-}
-
-type recordedRequest struct {
-	Method string
-	Path   string
-	Query  string
 }
 
 // startCluster builds a fake cluster answering GET / with the given version
@@ -56,10 +46,7 @@ func startCluster(t *testing.T, version string, bodies map[string]string) *fakeC
 }
 
 func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
-	fc.mu.Lock()
-	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery})
 	body, ok := fc.bodies[r.URL.Path]
-	fc.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/" {
 		_, _ = w.Write([]byte(`{"name":"node-1","cluster_name":"docker-cluster","version":{"number":"` + fc.version + `","distribution":"opensearch"}}`))
@@ -80,12 +67,6 @@ func (fc *fakeCluster) client(t *testing.T) *client.Client {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	return c
-}
-
-func (fc *fakeCluster) requests() []recordedRequest {
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	return append([]recordedRequest(nil), fc.seen...)
 }
 
 // call invokes a handler the way a tools/call does and returns its text and

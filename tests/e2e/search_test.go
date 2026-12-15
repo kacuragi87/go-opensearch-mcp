@@ -302,9 +302,7 @@ func (s *E2ESuite) TestGetJudgmentListE2E() {
 
 // TestSampleQuerySetE2E calls SampleQuerySetTool over the MCP wire.
 // SampleQuerySet requires UBI (User Behavior Insights) indices to be populated,
-// which the e2e testcontainer does not have. This test is skipped in e2e;
-// it is covered by the gated integration test (IT_OPENSEARCH_URL) when the
-// cluster has UBI data.
+// which the e2e testcontainer does not have. This test is skipped in e2e.
 func (s *E2ESuite) TestSampleQuerySetE2E() {
-	s.T().Skip("SampleQuerySet requires UBI indices; covered by integration test")
+	s.T().Skip("SampleQuerySet requires UBI indices; not available in e2e testcontainer")
 }

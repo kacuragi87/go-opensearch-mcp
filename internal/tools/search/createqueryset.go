@@ -59,16 +59,20 @@ func toolCreateQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 
 	// Build querySetQueries: each string becomes {"queryText": str}, each dict
-	// with queryText is kept as-is (whole dict, Python parity), others become
-	// {"queryText": str(q)}.
+	// with queryText is kept as-is (whole dict), dicts without queryText and
+	// non-dicts become {"queryText": str(q)} (Python helper.py:408-415).
 	querySetQueries := make([]any, 0, len(queries))
 	for _, q := range queries {
 		switch v := q.(type) {
 		case string:
 			querySetQueries = append(querySetQueries, map[string]any{"queryText": v})
 		case map[string]any:
-			// Keep the whole dict as-is (Python appends the whole dict).
-			querySetQueries = append(querySetQueries, v)
+			if _, ok := v["queryText"]; ok {
+				// Keep the whole dict as-is (Python appends the whole dict).
+				querySetQueries = append(querySetQueries, v)
+			} else {
+				querySetQueries = append(querySetQueries, map[string]any{"queryText": fmt.Sprint(v)})
+			}
 		default:
 			querySetQueries = append(querySetQueries, map[string]any{"queryText": fmt.Sprint(q)})
 		}

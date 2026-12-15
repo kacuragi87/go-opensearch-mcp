@@ -10,6 +10,19 @@ import (
 // TestQueryBodyBytes covers the query_body extraction helper: string form,
 // object form, absent (default match_all), and invalid JSON.
 func TestQueryBodyBytes(t *testing.T) {
+	t.Run("null query_body returns default match_all", func(t *testing.T) {
+		// LLMs emit explicit null for omitted optional params; Python treats
+		// None as absent (helper.py:502), so null must yield the default.
+		tcr := newCallToolRequest(t, map[string]any{"query_body": nil})
+		got, err := queryBodyBytes(tcr)
+		if err != nil {
+			t.Fatalf("queryBodyBytes: %v", err)
+		}
+		if string(got) != `{"query":{"match_all":{}}}` {
+			t.Errorf("got = %q; want the match_all default", got)
+		}
+	})
+
 	t.Run("absent returns default match_all", func(t *testing.T) {
 		tcr := newCallToolRequest(t, nil)
 		got, err := queryBodyBytes(tcr)

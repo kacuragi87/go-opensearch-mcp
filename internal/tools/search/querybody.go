@@ -22,8 +22,8 @@ func queryBodyBytes(tcr mcp.CallToolRequest) (json.RawMessage, error) {
 			return nil, err
 		}
 		q, ok := env["query_body"]
-		if !ok {
-			// Default: match_all.
+		if !ok || len(q) == 0 || string(q) == "null" {
+			// Default: match_all. Python treats None as absent (helper.py:502).
 			return json.RawMessage(`{"query":{"match_all":{}}}`), nil
 		}
 		if len(q) > 0 && q[0] == '"' {
@@ -43,8 +43,8 @@ func queryBodyBytes(tcr mcp.CallToolRequest) (json.RawMessage, error) {
 
 	args := tcr.GetArguments()
 	v, ok := args["query_body"]
-	if !ok {
-		// Default: match_all.
+	if !ok || v == nil {
+		// Default: match_all. Python treats None as absent (helper.py:502).
 		return json.RawMessage(`{"query":{"match_all":{}}}`), nil
 	}
 	switch q := v.(type) {
