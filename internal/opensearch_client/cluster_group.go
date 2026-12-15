@@ -1,0 +1,86 @@
+package opensearch_client
+
+import (
+	"context"
+
+	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
+)
+
+// ClusterStateRaw returns the raw JSON body of GET /_cluster/state/{metric}
+// or /_cluster/state/{metric}/{index}. The tool prints the body verbatim, so
+// the wrapper hands back the exact bytes (the ListIndicesRaw pattern).
+func (c *Client) ClusterStateRaw(ctx context.Context, metric, index string) ([]byte, error) {
+	req := opensearchapi.ClusterStateReq{
+		Metrics: splitOrNil(metric),
+		Indices: splitOrNil(index),
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.ClusterStateResp, error) {
+		return c.api.Cluster.State(ctx, &req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Inspect().Response.HijackBody(), nil
+}
+
+// CatNodesRaw returns the raw JSON body of GET /_cat/nodes?format=json,
+// scoped to the given metrics (comma-separated) when one is given.
+func (c *Client) CatNodesRaw(ctx context.Context, metrics string) ([]byte, error) {
+	req := opensearchapi.CatNodesReq{
+		Params: opensearchapi.CatNodesParams{H: splitOrNil(metrics)},
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.CatNodesResp, error) {
+		return c.api.Cat.Nodes(ctx, &req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Inspect().Response.HijackBody(), nil
+}
+
+// NodesInfoRaw returns the raw JSON body of GET /_nodes/{node_id}/{metric},
+// scoped when both are given.
+func (c *Client) NodesInfoRaw(ctx context.Context, nodeID, metric string) ([]byte, error) {
+	req := opensearchapi.NodesInfoReq{
+		NodeID:  splitOrNil(nodeID),
+		Metrics: splitOrNil(metric),
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.NodesInfoResp, error) {
+		return c.api.Nodes.Info(ctx, &req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Inspect().Response.HijackBody(), nil
+}
+
+// CatTasksRaw returns the raw JSON body of GET /_cat/tasks?format=json,
+// sorted by running time descending (Python's s=running_time:desc). The
+// limit is applied in the tool, not here.
+func (c *Client) CatTasksRaw(ctx context.Context) ([]byte, error) {
+	req := opensearchapi.CatTasksReq{
+		Params: opensearchapi.CatTasksParams{Sort: []string{"running_time:desc"}},
+	}
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.CatTasksResp, error) {
+		return c.api.Cat.Tasks(ctx, &req)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return resp.Inspect().Response.HijackBody(), nil
+}
+
+// ClusterName returns the connected cluster's name from GET / —
+// ListClustersTool's source. Unlike Python's registry listing (which lists a
+// YAML multi-cluster registry with no backend call), this can fail on an
+// unreachable cluster; the error names the connection problem (accepted
+// deviation, spec §ListClustersTool).
+func (c *Client) ClusterName(ctx context.Context) (string, error) {
+	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.InfoResp, error) {
+		return c.api.Info(ctx, nil)
+	})
+	if err != nil {
+		return "", err
+	}
+	return resp.ClusterName, nil
+}

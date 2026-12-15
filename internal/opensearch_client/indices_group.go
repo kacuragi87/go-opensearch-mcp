@@ -26,9 +26,7 @@ func (c *Client) IndexMappingRaw(ctx context.Context, index string) ([]byte, err
 // Metrics slice.
 func (c *Client) IndexStatsRaw(ctx context.Context, index, metric string) ([]byte, error) {
 	req := opensearchapi.IndicesStatsReq{Indices: []string{index}}
-	if metric != "" {
-		req.Metrics = strings.Split(metric, ",")
-	}
+	req.Metrics = splitOrNil(metric)
 	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.IndicesStatsResp, error) {
 		return c.api.Indices.Stats(ctx, &req)
 	})

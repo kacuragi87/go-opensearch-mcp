@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -175,6 +176,16 @@ func do[T inspectable](ctx context.Context, run func(ctx context.Context) (T, er
 	}
 
 	return zero, NewError(ErrUpstream, 0, "", err)
+}
+
+// splitOrNil splits a comma-separated request parameter into the SDK's slice
+// field, mapping the empty string to nil so the SDK omits the parameter
+// instead of sending an empty element. Every group's wrappers share it.
+func splitOrNil(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
 }
 
 // ListIndicesRaw returns the raw JSON body of GET /_cat/indices?format=json.
