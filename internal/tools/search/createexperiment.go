@@ -72,6 +72,7 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 	}
 
 	// Validate config counts per experiment type.
+	var judgmentIDs []string
 	switch experimentType {
 	case "PAIRWISE_COMPARISON":
 		if len(configIDs) != 2 {
@@ -85,7 +86,6 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 		if judgmentListIDsStr == "" {
 			return mcp.NewToolResultError(experimentType + " requires judgment_list_ids. Provide one or more judgment list IDs as a JSON array, e.g. [\"judgment-id-1\"] or [\"judgment-id-1\", \"judgment-id-2\"]"), nil
 		}
-		var judgmentIDs []string
 		if err := json.Unmarshal([]byte(judgmentListIDsStr), &judgmentIDs); err != nil {
 			return mcp.NewToolResultError("judgment_list_ids must be a non-empty JSON array: " + err.Error()), nil
 		}
@@ -105,8 +105,6 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 
 	// Add judgmentList for POINTWISE/HYBRID.
 	if experimentType == "POINTWISE_EVALUATION" || experimentType == "HYBRID_OPTIMIZER" {
-		var judgmentIDs []string
-		_ = json.Unmarshal([]byte(judgmentListIDsStr), &judgmentIDs)
 		body["judgmentList"] = judgmentIDs
 	}
 

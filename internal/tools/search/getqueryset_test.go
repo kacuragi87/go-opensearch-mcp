@@ -2,8 +2,6 @@ package search
 
 import (
 	"testing"
-
-	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 )
 
 // TestGetQuerySet covers nil-client, version gate, happy path, and validation.
@@ -177,4 +175,3 @@ func TestDeleteQuerySet(t *testing.T) {
 }
 
 // Ensure the client import is used.
-var _ = client.Version{}

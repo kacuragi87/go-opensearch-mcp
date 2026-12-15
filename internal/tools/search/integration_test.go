@@ -254,7 +254,7 @@ func TestSearchIntegration(t *testing.T) {
 
 	// Experiment tools.
 	t.Run(ToolNameCreateExperiment, func(t *testing.T) {
-		// Create a query set and search configuration first.
+		// Create a query set, search configuration, and judgment list first.
 		qsText := callTool(t, toolCreateQuerySetHandler, c, map[string]any{
 			"name":    "integration-test-exp-qs",
 			"queries": `["q1"]`,
@@ -272,16 +272,25 @@ func TestSearchIntegration(t *testing.T) {
 		_ = json.Unmarshal([]byte(strings.TrimPrefix(scText, "Search configuration created:\n")), &scResp)
 		scID := scResp["search_configuration_id"].(string)
 
+		jlText := callTool(t, toolCreateJudgmentListHandler, c, map[string]any{
+			"name":             "integration-test-exp-jl",
+			"judgment_ratings": `[{"query":"q1","ratings":[{"docId":"d1","rating":3}]}]`,
+		})
+		var jlResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(jlText, "Judgment created:\n")), &jlResp)
+		jlID := jlResp["judgment_id"].(string)
+
 		t.Cleanup(func() {
 			_ = callTool(t, toolDeleteQuerySetHandler, c, map[string]any{"query_set_id": qsID})
 			_ = callTool(t, toolDeleteSearchConfigurationHandler, c, map[string]any{"search_configuration_id": scID})
+			_ = callTool(t, toolDeleteJudgmentListHandler, c, map[string]any{"judgment_id": jlID})
 		})
 
 		text := callTool(t, toolCreateExperimentHandler, c, map[string]any{
 			"query_set_id":             qsID,
 			"search_configuration_ids": `["` + scID + `"]`,
 			"experiment_type":          "POINTWISE_EVALUATION",
-			"judgment_list_ids":        `[]`,
+			"judgment_list_ids":        `["` + jlID + `"]`,
 		})
 		if !strings.HasPrefix(text, "Experiment created:\n") {
 			t.Errorf("text = %q; want the Experiment created prefix", text)
@@ -289,20 +298,101 @@ func TestSearchIntegration(t *testing.T) {
 	})
 
 	t.Run(ToolNameGetExperiment, func(t *testing.T) {
-		// This test requires an existing experiment; skip if none exists.
-		// For integration tests, we assume the cluster has at least one experiment.
-		text := callTool(t, toolSearchExperimentsHandler, c, nil)
-		if !strings.HasPrefix(text, "Experiment search results:\n") {
-			t.Errorf("text = %q; want the Experiment search results prefix", text)
+		// Create an experiment first, then get it.
+		qsText := callTool(t, toolCreateQuerySetHandler, c, map[string]any{
+			"name":    "integration-test-get-exp-qs",
+			"queries": `["q1"]`,
+		})
+		var qsResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(qsText, "Query set created:\n")), &qsResp)
+		qsID := qsResp["query_set_id"].(string)
+
+		scText := callTool(t, toolCreateSearchConfigurationHandler, c, map[string]any{
+			"name":  "integration-test-get-exp-sc",
+			"index": "dev",
+			"query": `{"query":{"match":{"title":"%SearchText%"}}}`,
+		})
+		var scResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(scText, "Search configuration created:\n")), &scResp)
+		scID := scResp["search_configuration_id"].(string)
+
+		jlText := callTool(t, toolCreateJudgmentListHandler, c, map[string]any{
+			"name":             "integration-test-get-exp-jl",
+			"judgment_ratings": `[{"query":"q1","ratings":[{"docId":"d1","rating":3}]}]`,
+		})
+		var jlResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(jlText, "Judgment created:\n")), &jlResp)
+		jlID := jlResp["judgment_id"].(string)
+
+		expText := callTool(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             qsID,
+			"search_configuration_ids": `["` + scID + `"]`,
+			"experiment_type":          "POINTWISE_EVALUATION",
+			"judgment_list_ids":        `["` + jlID + `"]`,
+		})
+		var expResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(expText, "Experiment created:\n")), &expResp)
+		expID := expResp["experiment_id"].(string)
+
+		t.Cleanup(func() {
+			_ = callTool(t, toolDeleteExperimentHandler, c, map[string]any{"experiment_id": expID})
+			_ = callTool(t, toolDeleteQuerySetHandler, c, map[string]any{"query_set_id": qsID})
+			_ = callTool(t, toolDeleteSearchConfigurationHandler, c, map[string]any{"search_configuration_id": scID})
+			_ = callTool(t, toolDeleteJudgmentListHandler, c, map[string]any{"judgment_id": jlID})
+		})
+
+		text := callTool(t, toolGetExperimentHandler, c, map[string]any{"experiment_id": expID})
+		if !strings.HasPrefix(text, "Experiment "+expID+":\n") {
+			t.Errorf("text = %q; want the Experiment prefix", text)
 		}
 	})
 
 	t.Run(ToolNameDeleteExperiment, func(t *testing.T) {
-		// This test requires an existing experiment; skip if none exists.
-		// For integration tests, we assume the cluster has at least one experiment.
-		text := callTool(t, toolSearchExperimentsHandler, c, nil)
-		if !strings.HasPrefix(text, "Experiment search results:\n") {
-			t.Errorf("text = %q; want the Experiment search results prefix", text)
+		// Create an experiment first, then delete it.
+		qsText := callTool(t, toolCreateQuerySetHandler, c, map[string]any{
+			"name":    "integration-test-del-exp-qs",
+			"queries": `["q1"]`,
+		})
+		var qsResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(qsText, "Query set created:\n")), &qsResp)
+		qsID := qsResp["query_set_id"].(string)
+
+		scText := callTool(t, toolCreateSearchConfigurationHandler, c, map[string]any{
+			"name":  "integration-test-del-exp-sc",
+			"index": "dev",
+			"query": `{"query":{"match":{"title":"%SearchText%"}}}`,
+		})
+		var scResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(scText, "Search configuration created:\n")), &scResp)
+		scID := scResp["search_configuration_id"].(string)
+
+		jlText := callTool(t, toolCreateJudgmentListHandler, c, map[string]any{
+			"name":             "integration-test-del-exp-jl",
+			"judgment_ratings": `[{"query":"q1","ratings":[{"docId":"d1","rating":3}]}]`,
+		})
+		var jlResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(jlText, "Judgment created:\n")), &jlResp)
+		jlID := jlResp["judgment_id"].(string)
+
+		expText := callTool(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             qsID,
+			"search_configuration_ids": `["` + scID + `"]`,
+			"experiment_type":          "POINTWISE_EVALUATION",
+			"judgment_list_ids":        `["` + jlID + `"]`,
+		})
+		var expResp map[string]any
+		_ = json.Unmarshal([]byte(strings.TrimPrefix(expText, "Experiment created:\n")), &expResp)
+		expID := expResp["experiment_id"].(string)
+
+		t.Cleanup(func() {
+			_ = callTool(t, toolDeleteQuerySetHandler, c, map[string]any{"query_set_id": qsID})
+			_ = callTool(t, toolDeleteSearchConfigurationHandler, c, map[string]any{"search_configuration_id": scID})
+			_ = callTool(t, toolDeleteJudgmentListHandler, c, map[string]any{"judgment_id": jlID})
+		})
+
+		text := callTool(t, toolDeleteExperimentHandler, c, map[string]any{"experiment_id": expID})
+		if !strings.HasPrefix(text, "Experiment "+expID+" deleted:\n") {
+			t.Errorf("text = %q; want the Experiment deleted prefix", text)
 		}
 	})
 

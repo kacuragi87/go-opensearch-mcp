@@ -32,12 +32,12 @@ func toolSearchExperimentsHandler(ctx context.Context, c *client.Client, tcr mcp
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	queryBody := tcr.GetString("query_body", `{"query":{"match_all":{}}}`)
-	if !json.Valid([]byte(queryBody)) {
-		return mcp.NewToolResultError("query_body is not valid JSON"), nil
+	queryBody, err := queryBodyBytes(tcr)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	body, err := c.SearchExperiments(ctx, []byte(queryBody))
+	body, err := c.SearchExperiments(ctx, queryBody)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

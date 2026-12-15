@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
@@ -58,20 +59,18 @@ func toolCreateQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 
 	// Build querySetQueries: each string becomes {"queryText": str}, each dict
-	// with queryText is kept as-is, others become {"queryText": str(q)}.
-	querySetQueries := make([]map[string]any, 0, len(queries))
+	// with queryText is kept as-is (whole dict, Python parity), others become
+	// {"queryText": str(q)}.
+	querySetQueries := make([]any, 0, len(queries))
 	for _, q := range queries {
 		switch v := q.(type) {
 		case string:
 			querySetQueries = append(querySetQueries, map[string]any{"queryText": v})
 		case map[string]any:
-			if qt, ok := v["queryText"]; ok {
-				querySetQueries = append(querySetQueries, map[string]any{"queryText": qt})
-			} else {
-				querySetQueries = append(querySetQueries, map[string]any{"queryText": ""})
-			}
+			// Keep the whole dict as-is (Python appends the whole dict).
+			querySetQueries = append(querySetQueries, v)
 		default:
-			querySetQueries = append(querySetQueries, map[string]any{"queryText": ""})
+			querySetQueries = append(querySetQueries, map[string]any{"queryText": fmt.Sprint(q)})
 		}
 	}
 

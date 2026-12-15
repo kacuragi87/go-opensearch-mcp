@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
@@ -55,7 +56,7 @@ func toolSampleQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 
 	desc := description
 	if desc == "" {
-		desc = "Query set: " + name + " (" + sampling + ", size=" + itoa(size) + ")"
+		desc = "Query set: " + name + " (" + sampling + ", size=" + strconv.Itoa(size) + ")"
 	}
 	body := map[string]any{
 		"name":         name,
@@ -78,19 +79,4 @@ func toolSampleQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	return mcp.NewToolResultText("Query set sampled:\n" + formatted), nil
-}
-
-// itoa is a small helper to avoid importing strconv for one call.
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	pos := len(buf)
-	for i > 0 {
-		pos--
-		buf[pos] = byte('0' + i%10)
-		i /= 10
-	}
-	return string(buf[pos:])
 }
