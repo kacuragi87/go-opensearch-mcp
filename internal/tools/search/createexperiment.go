@@ -97,10 +97,10 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 	}
 
 	body := map[string]any{
-		"querySetId":            querySetID,
+		"querySetId":              querySetID,
 		"searchConfigurationList": configIDs,
-		"size":                  size,
-		"type":                  experimentType,
+		"size":                    size,
+		"type":                    experimentType,
 	}
 
 	// Add judgmentList for POINTWISE/HYBRID.

@@ -143,10 +143,10 @@ func TestCreateUBIJudgmentList(t *testing.T) {
 func TestCreateLLMJudgmentList(t *testing.T) {
 	t.Run("nil client", func(t *testing.T) {
 		_, isErr := call(t, toolCreateLLMJudgmentListHandler, nil, map[string]any{
-			"name":                   "test",
-			"query_set_id":           "qs-1",
+			"name":                    "test",
+			"query_set_id":            "qs-1",
 			"search_configuration_id": "sc-1",
-			"model_id":               "model-1",
+			"model_id":                "model-1",
 		})
 		if !isErr {
 			t.Error("expected error for nil client")
@@ -159,10 +159,10 @@ func TestCreateLLMJudgmentList(t *testing.T) {
 		})
 		c := fc.client(t)
 		_, isErr := call(t, toolCreateLLMJudgmentListHandler, c, map[string]any{
-			"name":                   "test",
-			"query_set_id":           "qs-1",
+			"name":                    "test",
+			"query_set_id":            "qs-1",
 			"search_configuration_id": "sc-1",
-			"model_id":               "model-1",
+			"model_id":                "model-1",
 		})
 		if !isErr {
 			t.Error("expected version gate error for 2.19.0")
@@ -175,10 +175,10 @@ func TestCreateLLMJudgmentList(t *testing.T) {
 		})
 		c := fc.client(t)
 		text, isErr := call(t, toolCreateLLMJudgmentListHandler, c, map[string]any{
-			"name":                   "test",
-			"query_set_id":           "qs-1",
+			"name":                    "test",
+			"query_set_id":            "qs-1",
 			"search_configuration_id": "sc-1",
-			"model_id":               "model-1",
+			"model_id":                "model-1",
 		})
 		if isErr {
 			t.Errorf("unexpected error: %s", text)
@@ -192,11 +192,11 @@ func TestCreateLLMJudgmentList(t *testing.T) {
 		fc := startCluster(t, "3.10.1", map[string]string{})
 		c := fc.client(t)
 		_, isErr := call(t, toolCreateLLMJudgmentListHandler, c, map[string]any{
-			"name":                   "test",
-			"query_set_id":           "qs-1",
+			"name":                    "test",
+			"query_set_id":            "qs-1",
 			"search_configuration_id": "sc-1",
-			"model_id":               "model-1",
-			"context_fields":         `{"not":"an array"}`,
+			"model_id":                "model-1",
+			"context_fields":          `{"not":"an array"}`,
 		})
 		if !isErr {
 			t.Error("expected validation error for non-array context_fields")

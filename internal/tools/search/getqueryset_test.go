@@ -101,7 +101,7 @@ func TestCreateQuerySet(t *testing.T) {
 func TestSampleQuerySet(t *testing.T) {
 	t.Run("nil client", func(t *testing.T) {
 		_, isErr := call(t, toolSampleQuerySetHandler, nil, map[string]any{
-			"name":          "test",
+			"name":           "test",
 			"query_set_size": 10,
 		})
 		if !isErr {
@@ -115,7 +115,7 @@ func TestSampleQuerySet(t *testing.T) {
 		})
 		c := fc.client(t)
 		_, isErr := call(t, toolSampleQuerySetHandler, c, map[string]any{
-			"name":          "test",
+			"name":           "test",
 			"query_set_size": 10,
 		})
 		if !isErr {
@@ -129,7 +129,7 @@ func TestSampleQuerySet(t *testing.T) {
 		})
 		c := fc.client(t)
 		text, isErr := call(t, toolSampleQuerySetHandler, c, map[string]any{
-			"name":          "test",
+			"name":           "test",
 			"query_set_size": 10,
 		})
 		if isErr {

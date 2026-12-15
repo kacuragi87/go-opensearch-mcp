@@ -81,13 +81,13 @@ func toolCreateLLMJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 	}
 
 	body := map[string]any{
-		"name":                   name,
-		"type":                   "LLM_JUDGMENT",
-		"querySetId":             querySetID,
+		"name":                    name,
+		"type":                    "LLM_JUDGMENT",
+		"querySetId":              querySetID,
 		"searchConfigurationList": []string{searchConfigID},
-		"modelId":                modelID,
-		"size":                   size,
-		"contextFields":          contextFields,
+		"modelId":                 modelID,
+		"size":                    size,
+		"contextFields":           contextFields,
 	}
 
 	bodyJSON, err := json.Marshal(body)

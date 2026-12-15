@@ -102,9 +102,9 @@ func TestSearchIntegration(t *testing.T) {
 
 	t.Run(ToolNameSampleQuerySet, func(t *testing.T) {
 		text := callTool(t, toolSampleQuerySetHandler, c, map[string]any{
-			"name":          "integration-test-sample-qs",
+			"name":           "integration-test-sample-qs",
 			"query_set_size": 5,
-			"sampling":      "topn",
+			"sampling":       "topn",
 		})
 		if !strings.HasPrefix(text, "Query set sampled:\n") {
 			t.Errorf("text = %q; want the Query set sampled prefix", text)

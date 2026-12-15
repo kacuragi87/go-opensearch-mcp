@@ -43,9 +43,9 @@ func TestGetExperiment(t *testing.T) {
 func TestCreateExperiment(t *testing.T) {
 	t.Run("nil client", func(t *testing.T) {
 		_, isErr := call(t, toolCreateExperimentHandler, nil, map[string]any{
-			"query_set_id":            "qs-1",
+			"query_set_id":             "qs-1",
 			"search_configuration_ids": `["c1","c2"]`,
-			"experiment_type":         "PAIRWISE_COMPARISON",
+			"experiment_type":          "PAIRWISE_COMPARISON",
 		})
 		if !isErr {
 			t.Error("expected error for nil client")
@@ -58,9 +58,9 @@ func TestCreateExperiment(t *testing.T) {
 		})
 		c := fc.client(t)
 		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
-			"query_set_id":            "qs-1",
+			"query_set_id":             "qs-1",
 			"search_configuration_ids": `["c1","c2"]`,
-			"experiment_type":         "PAIRWISE_COMPARISON",
+			"experiment_type":          "PAIRWISE_COMPARISON",
 		})
 		if !isErr {
 			t.Error("expected version gate error for 2.19.0")
@@ -73,9 +73,9 @@ func TestCreateExperiment(t *testing.T) {
 		})
 		c := fc.client(t)
 		text, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
-			"query_set_id":            "qs-1",
+			"query_set_id":             "qs-1",
 			"search_configuration_ids": `["c1","c2"]`,
-			"experiment_type":         "PAIRWISE_COMPARISON",
+			"experiment_type":          "PAIRWISE_COMPARISON",
 		})
 		if isErr {
 			t.Errorf("unexpected error: %s", text)
@@ -89,9 +89,9 @@ func TestCreateExperiment(t *testing.T) {
 		fc := startCluster(t, "3.10.1", map[string]string{})
 		c := fc.client(t)
 		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
-			"query_set_id":            "qs-1",
+			"query_set_id":             "qs-1",
 			"search_configuration_ids": `["c1"]`,
-			"experiment_type":         "PAIRWISE_COMPARISON",
+			"experiment_type":          "PAIRWISE_COMPARISON",
 		})
 		if !isErr {
 			t.Error("expected validation error for PAIRWISE with 1 config")
@@ -102,9 +102,9 @@ func TestCreateExperiment(t *testing.T) {
 		fc := startCluster(t, "3.10.1", map[string]string{})
 		c := fc.client(t)
 		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
-			"query_set_id":            "qs-1",
+			"query_set_id":             "qs-1",
 			"search_configuration_ids": `["c1"]`,
-			"experiment_type":         "POINTWISE_EVALUATION",
+			"experiment_type":          "POINTWISE_EVALUATION",
 		})
 		if !isErr {
 			t.Error("expected validation error for POINTWISE without judgment lists")
