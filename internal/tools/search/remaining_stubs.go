@@ -8,9 +8,6 @@ import (
 )
 
 const (
-	ToolNameGetExperiment              = "GetExperimentTool"
-	ToolNameCreateExperiment           = "CreateExperimentTool"
-	ToolNameDeleteExperiment           = "DeleteExperimentTool"
 	ToolNameGetJudgmentList            = "GetJudgmentListTool"
 	ToolNameCreateJudgmentList         = "CreateJudgmentListTool"
 	ToolNameCreateUBIJudgmentList      = "CreateUBIJudgmentListTool"
@@ -25,9 +22,6 @@ const (
 	ToolNameSearchExperiments          = "SearchExperimentsTool"
 )
 
-func toolGetExperiment() mcp.Tool                { return mcp.NewTool(ToolNameGetExperiment, mcp.WithDescription("stub")) }
-func toolCreateExperiment() mcp.Tool             { return mcp.NewTool(ToolNameCreateExperiment, mcp.WithDescription("stub")) }
-func toolDeleteExperiment() mcp.Tool             { return mcp.NewTool(ToolNameDeleteExperiment, mcp.WithDescription("stub")) }
 func toolGetJudgmentList() mcp.Tool              { return mcp.NewTool(ToolNameGetJudgmentList, mcp.WithDescription("stub")) }
 func toolCreateJudgmentList() mcp.Tool           { return mcp.NewTool(ToolNameCreateJudgmentList, mcp.WithDescription("stub")) }
 func toolCreateUBIJudgmentList() mcp.Tool        { return mcp.NewTool(ToolNameCreateUBIJudgmentList, mcp.WithDescription("stub")) }
@@ -41,9 +35,6 @@ func toolSearchSearchConfigurations() mcp.Tool   { return mcp.NewTool(ToolNameSe
 func toolSearchJudgments() mcp.Tool              { return mcp.NewTool(ToolNameSearchJudgments, mcp.WithDescription("stub")) }
 func toolSearchExperiments() mcp.Tool            { return mcp.NewTool(ToolNameSearchExperiments, mcp.WithDescription("stub")) }
 
-func toolGetExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
-func toolDeleteExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolGetJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolCreateJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
 func toolCreateUBIJudgmentListHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) { return mcp.NewToolResultText("stub"), nil }
