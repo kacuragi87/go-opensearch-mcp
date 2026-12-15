@@ -2,6 +2,7 @@ package tools
 
 import (
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/cluster"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
@@ -14,4 +15,5 @@ import (
 // own block.
 func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config) {
 	indices.Register(s, c, cfg.Indices)
+	cluster.Register(s, c)
 }

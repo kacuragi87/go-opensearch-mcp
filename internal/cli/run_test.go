@@ -477,8 +477,8 @@ func TestStdioServesToolsList(t *testing.T) {
 	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
 		t.Fatalf("frame is not a tools/list result: %s", lines[0])
 	}
-	if len(*result.Tools) != 8 {
-		t.Errorf("tools/list returned %d tools; want 8 (indices group)", len(*result.Tools))
+	if len(*result.Tools) != 11 {
+		t.Errorf("tools/list returned %d tools; want 11 (indices + cluster groups)", len(*result.Tools))
 	}
 }
 
