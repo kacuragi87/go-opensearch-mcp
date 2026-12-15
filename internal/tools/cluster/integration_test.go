@@ -136,7 +136,22 @@ func TestClusterIntegration(t *testing.T) {
 		if err != nil || v.Less(client.Version{Major: 2, Minor: 12, Patch: 0}) {
 			t.Skip("cluster below 2.12 or unreachable probe")
 		}
-		text := callTool(t, toolGetQueryInsightsHandler, c, nil)
+		// A 2.12+ cluster without the query-insights plugin answers 404: the
+		// tool errors, and the e2e test for the same tool tolerates that, so
+		// this subtest skips instead of failing an opt-in run.
+		tcr := mcp.CallToolRequest{}
+		res, herr := toolGetQueryInsightsHandler(context.Background(), c, tcr)
+		if herr != nil {
+			t.Fatalf("handler returned a Go error: %v", herr)
+		}
+		if res.IsError {
+			text, _ := textOf(t, res)
+			if strings.Contains(text, "404") {
+				t.Skip("cluster lacks the query-insights endpoint (404)")
+			}
+			t.Fatalf("tool error: %s", text)
+		}
+		text, _ := textOf(t, res)
 		if !strings.HasPrefix(text, "Query insights from /_insights/top_queries endpoint:\n") {
 			t.Errorf("text = %q; want the query-insights prefix", text)
 		}
