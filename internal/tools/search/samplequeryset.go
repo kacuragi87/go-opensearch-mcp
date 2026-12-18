@@ -25,10 +25,12 @@ func toolSampleQuerySet() mcp.Tool {
 		mcp.WithNumber("query_set_size",
 			mcp.Description("Number of top queries to sample (default: 20)"),
 			mcp.DefaultNumber(20),
+			mcp.Min(1),
 		),
 		mcp.WithString("sampling",
 			mcp.Description("Sampling method: \"topn\" (most frequent N queries), \"random\" (random sample), \"pptss\" (probability-proportional-to-size sampling), \"all\" (all queries)"),
 			mcp.DefaultString("topn"),
+			mcp.Enum("topn", "random", "pptss", "all"),
 		),
 		mcp.WithString("description",
 			mcp.Description("Optional description of the query set"),
@@ -43,12 +45,12 @@ func toolSampleQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	size := int(tcr.GetFloat("query_set_size", 20))
 	sampling := tcr.GetString("sampling", "topn")
@@ -66,17 +68,17 @@ func toolSampleQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.SampleQuerySet(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Query set sampled:\n" + formatted), nil
 }

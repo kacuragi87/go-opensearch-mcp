@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -27,16 +28,14 @@ import (
 type Client struct {
 	api *opensearchapi.Client
 
-	// logResponseBody is carried from Config so the logger adapter can decide
-	// whether to duplicate the response body for size measurement.
-	logResponseBody bool
-
 	// versionMu guards the version cache. version is nil until a probe succeeds,
 	// and versionWait is non-nil only while a probe is in flight; both invariants
-	// are documented on ClusterVersion.
+	// are documented on ClusterVersion. lastErr caches the last probe failure so
+	// concurrent callers do not serialize into a chain of timeouts.
 	versionMu   sync.Mutex
 	version     *Version
 	versionWait chan struct{}
+	lastErr     error
 }
 
 // Config describes the cluster connection: where to connect, how to
@@ -78,8 +77,20 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 	}
 
 	username, password := cfg.Username, cfg.Password
+	// Strip userinfo from URLs when NoAuth is set — the operator's config wins.
 	if cfg.NoAuth {
 		username, password = "", ""
+		for i, u := range cfg.URL {
+			parsed, err := url.Parse(u)
+			if err != nil {
+				return nil, fmt.Errorf("opensearch.url[%d]: %w", i, err)
+			}
+			if parsed.User != nil {
+				log.Warn("no_auth: stripping userinfo from URL", "index", i)
+				parsed.User = nil
+				cfg.URL[i] = parsed.String()
+			}
+		}
 	}
 
 	var caCert []byte
@@ -127,8 +138,7 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 	}
 
 	return &Client{
-		api:             api,
-		logResponseBody: cfg.LogResponseBody,
+		api: api,
 	}, nil
 }
 

@@ -32,19 +32,19 @@ func toolCatNodesHandler(ctx context.Context, c *client.Client, tcr mcp.CallTool
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	metrics := tcr.GetString("metrics", "")
 
 	body, err := c.CatNodesRaw(ctx, metrics)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	var rows []orderedmap.OrderedMap
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	if len(rows) == 0 {

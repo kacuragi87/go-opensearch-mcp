@@ -24,6 +24,7 @@ func FormatJSON(v any) (string, error) {
 
 // CatCell renders one cat JSON value as a table cell. Numbers are formatted
 // without exponent or trailing-zero noise (Python str() on the decoded value).
+// Booleans render as Python's str() (True/False).
 func CatCell(v any, missing string) string {
 	if v == nil {
 		return missing
@@ -35,6 +36,11 @@ func CatCell(v any, missing string) string {
 		return strconv.FormatFloat(n, 'f', -1, 64)
 	case json.Number:
 		return n.String()
+	case bool:
+		if n {
+			return "True" // Python str(True)
+		}
+		return "False"
 	default:
 		return missing
 	}
@@ -49,4 +55,18 @@ func PipeTable(cells [][]string, columns []string) string {
 		b.WriteString(strings.Join(row, " | ") + "\n")
 	}
 	return b.String()
+}
+
+// ToolError wraps err with the operation prefix Python's log_tool_error emits:
+// "Error <operation>: <exception>". The operation names the action the tool was
+// attempting ("searching index", "creating query set") so the agent can locate
+// the failure. Returns the message string ready for mcp.NewToolResultError.
+func ToolError(operation string, err error) string {
+	if err == nil {
+		return ""
+	}
+	if operation == "" {
+		return "Error: " + err.Error()
+	}
+	return "Error " + operation + ": " + err.Error()
 }

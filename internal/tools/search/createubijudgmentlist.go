@@ -28,6 +28,7 @@ func toolCreateUBIJudgmentList() mcp.Tool {
 		mcp.WithNumber("max_rank",
 			mcp.Description("Maximum rank position to consider when computing click signals (default: 20)"),
 			mcp.DefaultNumber(20),
+			mcp.Min(1),
 		),
 		mcp.WithString("start_date",
 			mcp.Description("Start date for UBI event filtering in ISO format (YYYY-MM-DD)"),
@@ -45,16 +46,16 @@ func toolCreateUBIJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	clickModel, err := tcr.RequireString("click_model")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	maxRank := int(tcr.GetFloat("max_rank", 20))
 	startDate := tcr.GetString("start_date", "")
@@ -75,17 +76,17 @@ func toolCreateUBIJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateJudgmentList(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("UBI judgment created:\n" + formatted), nil
 }

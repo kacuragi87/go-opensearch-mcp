@@ -166,7 +166,7 @@ func csvField(s string) string {
 func stringOf(v any) string {
 	switch n := v.(type) {
 	case nil:
-		return ""
+		return "None" // Python str(None)
 	case string:
 		return n
 	case float64:
@@ -174,7 +174,10 @@ func stringOf(v any) string {
 	case json.Number:
 		return n.String()
 	case bool:
-		return strconv.FormatBool(n)
+		if n {
+			return "True" // Python str(True)
+		}
+		return "False" // Python str(False)
 	default:
 		return compactJSON(v)
 	}

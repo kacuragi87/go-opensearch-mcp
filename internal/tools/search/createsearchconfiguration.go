@@ -38,20 +38,20 @@ func toolCreateSearchConfigurationHandler(ctx context.Context, c *client.Client,
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	index, err := tcr.RequireString("index")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	query, err := tcr.RequireString("query")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	// Validate query is valid JSON (Python's validate_json_string).
@@ -67,17 +67,17 @@ func toolCreateSearchConfigurationHandler(ctx context.Context, c *client.Client,
 	}
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateSearchConfiguration(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Search configuration created:\n" + formatted), nil
 }

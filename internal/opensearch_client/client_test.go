@@ -123,14 +123,15 @@ func TestNoAuthSuppressesCredentials(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := newTestClient(t, srv.URL, func(c *Config) {
+	// Use a URL with userinfo to verify it gets stripped under NoAuth.
+	c := newTestClient(t, srv.URL+"/user:pass@ignored", func(c *Config) {
 		c.Username, c.Password, c.NoAuth = "admin", "secret", true
 	})
 	if _, err := c.ListIndices(context.Background(), ""); err != nil {
 		t.Fatalf("ListIndices: %v", err)
 	}
 	if got != "" {
-		t.Errorf("Authorization = %q; want no header with no_auth", got)
+		t.Errorf("Authorization = %q; want no header with no_auth (userinfo should be stripped)", got)
 	}
 }
 

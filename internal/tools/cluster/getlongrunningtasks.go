@@ -34,19 +34,24 @@ func toolGetLongRunningTasksHandler(ctx context.Context, c *client.Client, tcr m
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
-	limit := tcr.GetInt("limit", 10)
+	// Python treats limit=None or limit=0 as "no truncation". mcp-go's GetInt
+	// cannot distinguish absent from null, so read presence explicitly.
+	limit := 10 // default
+	if raw, ok := tcr.GetArguments()["limit"]; ok && raw != nil {
+		limit = int(tcr.GetFloat("limit", 10))
+	}
 
 	body, err := c.CatTasksRaw(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	var rows []orderedmap.OrderedMap
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	if len(rows) == 0 {

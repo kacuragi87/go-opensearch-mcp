@@ -30,22 +30,22 @@ func toolDeleteExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	id, err := tcr.RequireString("experiment_id")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	body, err := c.DeleteExperiment(ctx, id)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(body))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Experiment " + id + " deleted:\n" + formatted), nil
 }

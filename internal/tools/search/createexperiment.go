@@ -33,6 +33,7 @@ func toolCreateExperiment() mcp.Tool {
 		mcp.WithNumber("size",
 			mcp.Description("Number of results to retrieve per query (default: 10)"),
 			mcp.DefaultNumber(10),
+			mcp.Min(1),
 		),
 		mcp.WithString("judgment_list_ids",
 			mcp.Description("JSON array of judgment list IDs. Required for POINTWISE_EVALUATION and HYBRID_OPTIMIZER. Example: [\"judgment-id-1\"] or [\"judgment-id-1\", \"judgment-id-2\"]"),
@@ -47,20 +48,20 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	querySetID, err := tcr.RequireString("query_set_id")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	configIDsStr, err := tcr.RequireString("search_configuration_ids")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	experimentType, err := tcr.RequireString("experiment_type")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	size := int(tcr.GetFloat("size", 10))
 	judgmentListIDsStr := tcr.GetString("judgment_list_ids", "")
@@ -110,17 +111,17 @@ func toolCreateExperimentHandler(ctx context.Context, c *client.Client, tcr mcp.
 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateExperiment(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Experiment created:\n" + formatted), nil
 }

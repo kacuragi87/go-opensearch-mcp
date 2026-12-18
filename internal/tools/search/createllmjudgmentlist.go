@@ -37,6 +37,7 @@ func toolCreateLLMJudgmentList() mcp.Tool {
 		mcp.WithNumber("size",
 			mcp.Description("Number of top documents to retrieve per query for rating (default: 5)"),
 			mcp.DefaultNumber(5),
+			mcp.Min(1),
 		),
 		mcp.WithString("context_fields",
 			mcp.Description("JSON array of document field names to include as context for the LLM, e.g. [\"title\", \"description\"]. Defaults to all fields."),
@@ -52,24 +53,24 @@ func toolCreateLLMJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	querySetID, err := tcr.RequireString("query_set_id")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	searchConfigID, err := tcr.RequireString("search_configuration_id")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	modelID, err := tcr.RequireString("model_id")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	size := int(tcr.GetFloat("size", 5))
 	contextFieldsStr := tcr.GetString("context_fields", "[]")
@@ -78,6 +79,9 @@ func toolCreateLLMJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 	var contextFields []string
 	if err := json.Unmarshal([]byte(contextFieldsStr), &contextFields); err != nil {
 		return mcp.NewToolResultError("context_fields must be a JSON array: " + err.Error()), nil
+	}
+	if contextFields == nil {
+		return mcp.NewToolResultError("context_fields must be a JSON array: null"), nil
 	}
 
 	body := map[string]any{
@@ -92,17 +96,17 @@ func toolCreateLLMJudgmentListHandler(ctx context.Context, c *client.Client, tcr
 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateJudgmentList(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("LLM judgment list created:\n" + formatted), nil
 }

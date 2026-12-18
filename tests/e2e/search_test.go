@@ -306,3 +306,113 @@ func (s *E2ESuite) TestGetJudgmentListE2E() {
 func (s *E2ESuite) TestSampleQuerySetE2E() {
 	s.T().Skip("SampleQuerySet requires UBI indices; not available in e2e testcontainer")
 }
+
+// TestCreateExperimentE2E calls CreateExperimentTool over the MCP wire.
+// It creates the required dependencies (query set, search configuration, judgment list)
+// inline, then creates a POINTWISE_EVALUATION experiment and cleans up.
+func (s *E2ESuite) TestCreateExperimentE2E() {
+	ctx, cancel := context.WithTimeout(s.ctx, 45*time.Second)
+	defer cancel()
+
+	// Create query set.
+	qsReq := mcp.CallToolRequest{}
+	qsReq.Params.Name = search.ToolNameCreateQuerySet
+	qsReq.Params.Arguments = map[string]any{
+		"name":    "e2e-test-exp-qs",
+		"queries": `["q1"]`,
+	}
+	qsRes, err := s.client.CallTool(ctx, qsReq)
+	s.Require().NoError(err, "CreateQuerySet: %v", err)
+	s.Require().False(qsRes.IsError, "CreateQuerySet tool error: %v", qsRes.Content)
+
+	var qsResp map[string]any
+	err = json.Unmarshal([]byte(strings.TrimPrefix(qsRes.Content[0].(mcp.TextContent).Text, "Query set created:\n")), &qsResp)
+	s.Require().NoError(err, "unmarshal query set: %v", err)
+	qsID, ok := qsResp["query_set_id"].(string)
+	s.Require().True(ok, "response missing query_set_id")
+
+	// Create search configuration.
+	scReq := mcp.CallToolRequest{}
+	scReq.Params.Name = search.ToolNameCreateSearchConfiguration
+	scReq.Params.Arguments = map[string]any{
+		"name":  "e2e-test-exp-sc",
+		"index": "dev",
+		"query": `{"query":{"match":{"title":"%SearchText%"}}}`,
+	}
+	scRes, err := s.client.CallTool(ctx, scReq)
+	s.Require().NoError(err, "CreateSearchConfiguration: %v", err)
+	s.Require().False(scRes.IsError, "CreateSearchConfiguration tool error: %v", scRes.Content)
+
+	var scResp map[string]any
+	err = json.Unmarshal([]byte(strings.TrimPrefix(scRes.Content[0].(mcp.TextContent).Text, "Search configuration created:\n")), &scResp)
+	s.Require().NoError(err, "unmarshal search config: %v", err)
+	scID, ok := scResp["search_configuration_id"].(string)
+	s.Require().True(ok, "response missing search_configuration_id")
+
+	// Create judgment list.
+	jlReq := mcp.CallToolRequest{}
+	jlReq.Params.Name = search.ToolNameCreateJudgmentList
+	jlReq.Params.Arguments = map[string]any{
+		"name":             "e2e-test-exp-jl",
+		"judgment_ratings": `[{"query":"q1","ratings":[{"docId":"d1","rating":3}]}]`,
+	}
+	jlRes, err := s.client.CallTool(ctx, jlReq)
+	s.Require().NoError(err, "CreateJudgmentList: %v", err)
+	s.Require().False(jlRes.IsError, "CreateJudgmentList tool error: %v", jlRes.Content)
+
+	var jlResp map[string]any
+	err = json.Unmarshal([]byte(strings.TrimPrefix(jlRes.Content[0].(mcp.TextContent).Text, "Judgment created:\n")), &jlResp)
+	s.Require().NoError(err, "unmarshal judgment list: %v", err)
+	jlID, ok := jlResp["judgment_id"].(string)
+	s.Require().True(ok, "response missing judgment_id")
+
+	// Cleanup dependencies on exit.
+	s.T().Cleanup(func() {
+		delQS := mcp.CallToolRequest{}
+		delQS.Params.Name = search.ToolNameDeleteQuerySet
+		delQS.Params.Arguments = map[string]any{"query_set_id": qsID}
+		_, _ = s.client.CallTool(context.Background(), delQS)
+
+		delSC := mcp.CallToolRequest{}
+		delSC.Params.Name = search.ToolNameDeleteSearchConfiguration
+		delSC.Params.Arguments = map[string]any{"search_configuration_id": scID}
+		_, _ = s.client.CallTool(context.Background(), delSC)
+
+		delJL := mcp.CallToolRequest{}
+		delJL.Params.Name = search.ToolNameDeleteJudgmentList
+		delJL.Params.Arguments = map[string]any{"judgment_id": jlID}
+		_, _ = s.client.CallTool(context.Background(), delJL)
+	})
+
+	// Create experiment.
+	req := mcp.CallToolRequest{}
+	req.Params.Name = search.ToolNameCreateExperiment
+	req.Params.Arguments = map[string]any{
+		"query_set_id":             qsID,
+		"search_configuration_ids": `["` + scID + `"]`,
+		"experiment_type":          "POINTWISE_EVALUATION",
+		"judgment_list_ids":        `["` + jlID + `"]`,
+	}
+	res, err := s.client.CallTool(ctx, req)
+	s.Require().NoError(err, "CallTool: %v", err)
+	s.Require().False(res.IsError, "tool error: %v", res.Content)
+
+	text := res.Content[0].(mcp.TextContent).Text
+	s.Require().True(strings.HasPrefix(text, "Experiment created:\n"), "text = %q; want the Experiment created prefix", text)
+}
+
+// TestCreateUBIJudgmentListE2E calls CreateUBIJudgmentListTool over the MCP wire.
+// CreateUBIJudgmentList requires UBI (User Behavior Insights) indices to be
+// populated, which the e2e testcontainer does not have. This test is skipped
+// in e2e. See tests/e2e/README.md for details.
+func (s *E2ESuite) TestCreateUBIJudgmentListE2E() {
+	s.T().Skip("CreateUBIJudgmentList requires UBI indices; not available in e2e testcontainer")
+}
+
+// TestCreateLLMJudgmentListE2E calls CreateLLMJudgmentListTool over the MCP wire.
+// CreateLLMJudgmentList requires ML Commons with a registered LLM model, which
+// the e2e testcontainer does not have. This test is skipped in e2e. See
+// tests/e2e/README.md for details.
+func (s *E2ESuite) TestCreateLLMJudgmentListE2E() {
+	s.T().Skip("CreateLLMJudgmentList requires ML Commons; not available in e2e testcontainer")
+}

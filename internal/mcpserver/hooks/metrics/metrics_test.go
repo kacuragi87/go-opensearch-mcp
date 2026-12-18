@@ -60,7 +60,7 @@ func TestCounterNamesUnchanged(t *testing.T) {
 	for _, name := range []string{
 		"mcp_opensearch_list_tools_total",
 		fmt.Sprintf(`mcp_opensearch_call_tool_total{name=%q,is_error="false"}`, indices.ToolNameListIndex),
-		`mcp_opensearch_error_total{method="tools/call",error="boom"}`,
+		`mcp_opensearch_error_total{method="tools/call"}`,
 		`mcp_opensearch_get_prompt_total{name="p"}`,
 		`mcp_opensearch_read_resource_total{uri="file:///x"}`,
 		"mcp_opensearch_list_resources_total",

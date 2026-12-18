@@ -36,7 +36,6 @@ type Config struct {
 type Server struct {
 	cfg     Config
 	log     *slog.Logger
-	client  *client.Client
 	mcp     *mcpgo.MCPServer
 	health  *Health
 	metrics *metrics.Metrics
@@ -76,7 +75,7 @@ func New(cfg Config, log *slog.Logger, client *client.Client) *Server {
 		mcpgo.WithHooks(hooks.New(m, log)),
 	)
 	tools.Register(s, client, cfg.Tools)
-	return &Server{cfg: cfg, log: log, client: client, mcp: s, health: &Health{}, metrics: m}
+	return &Server{cfg: cfg, log: log, mcp: s, health: &Health{}, metrics: m}
 }
 
 // Run serves the MCP server over the configured transport and blocks until ctx

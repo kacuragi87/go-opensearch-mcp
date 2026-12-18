@@ -3,6 +3,7 @@ package indices
 import (
 	"context"
 
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
@@ -35,7 +36,7 @@ func toolIndexMappingHandler(ctx context.Context, c *client.Client, tcr mcp.Call
 
 	body, err := c.IndexMappingRaw(ctx, index)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	// The raw bytes are the cluster's compact JSON; Python's format_json(dict)
 	// re-dumps the parsed dict compactly, which for an already-compact cluster

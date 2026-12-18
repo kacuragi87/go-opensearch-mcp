@@ -32,7 +32,8 @@ func queryBodyBytes(tcr mcp.CallToolRequest) (json.RawMessage, error) {
 			if err := json.Unmarshal(q, &s); err != nil {
 				return nil, err
 			}
-			if !json.Valid([]byte(s)) {
+			var v any
+			if err := json.Unmarshal([]byte(s), &v); err != nil {
 				return nil, errors.New("query_body is not valid JSON")
 			}
 			return json.RawMessage(s), nil
@@ -49,7 +50,8 @@ func queryBodyBytes(tcr mcp.CallToolRequest) (json.RawMessage, error) {
 	}
 	switch q := v.(type) {
 	case string:
-		if !json.Valid([]byte(q)) {
+		var dummy any
+		if err := json.Unmarshal([]byte(q), &dummy); err != nil {
 			return nil, errors.New("query_body is not valid JSON")
 		}
 		return json.RawMessage(q), nil

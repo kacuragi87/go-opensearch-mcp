@@ -16,7 +16,7 @@ const ToolNameSearchQuerySets = "SearchQuerySetsTool"
 func toolSearchQuerySets() mcp.Tool {
 	return mcp.NewTool(ToolNameSearchQuerySets,
 		mcp.WithDescription("Searches query sets in the OpenSearch Search Relevance plugin using OpenSearch query DSL. Accepts a full query DSL body to filter, sort, and paginate results. Returns all query sets when called without a query body."),
-		mcp.WithString("query_body",
+		mcp.WithAny("query_body",
 			mcp.Description("OpenSearch query DSL body to filter, sort, and paginate results. Defaults to {\"query\": {\"match_all\": {}}} if not provided. Example: {\"query\": {\"match\": {\"name\": \"my-config\"}}, \"size\": 20}"),
 		),
 	)
@@ -29,22 +29,22 @@ func toolSearchQuerySetsHandler(ctx context.Context, c *client.Client, tcr mcp.C
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 5, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	queryBody, err := queryBodyBytes(tcr)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	body, err := c.SearchQuerySets(ctx, queryBody)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(body))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Query set search results:\n" + formatted), nil
 }

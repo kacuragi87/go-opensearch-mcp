@@ -3,6 +3,7 @@ package indices
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -78,14 +79,17 @@ func plainValue(v any) any {
 // naming the parse failure, line and column, so the model gets an actionable
 // message before any API call.
 func validateJSONString(value string) error {
-	dec := json.NewDecoder(strings.NewReader(value))
 	var v any
-	if err := dec.Decode(&v); err != nil {
-		// json.Decoder errors carry Offset; derive line/col from it.
-		off := dec.InputOffset()
-		line := int(bytes.Count([]byte(value[:off]), []byte("\n"))) + 1
-		col := int(off) - strings.LastIndexByte(value[:off], '\n')
-		return &jsonSyntaxError{msg: err.Error(), line: line, col: col}
+	if err := json.Unmarshal([]byte(value), &v); err != nil {
+		// json.SyntaxError carries Offset; derive line/col from it.
+		var synErr *json.SyntaxError
+		if errors.As(err, &synErr) {
+			off := int(synErr.Offset)
+			line := int(bytes.Count([]byte(value[:off]), []byte("\n"))) + 1
+			col := off - strings.LastIndexByte(value[:off], '\n')
+			return &jsonSyntaxError{msg: synErr.Error(), line: line, col: col}
+		}
+		return &jsonSyntaxError{msg: err.Error(), line: 1, col: 1}
 	}
 	return nil
 }

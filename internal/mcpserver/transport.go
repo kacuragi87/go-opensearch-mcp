@@ -78,6 +78,14 @@ func (s *Server) serveHTTP(ctx context.Context) error {
 		// likes, which is the classic slowloris shape (CWE-400). This is a
 		// hardening measure, not a shutdown concern.
 		ReadHeaderTimeout: 10 * time.Second,
+		// Bound the time for the entire request (headers + body). A slow POST
+		// body trickles data to hold the connection open; this caps it. The
+		// largest legitimate tool call is a few KiB (search DSL), so 30s is
+		// generous and safe.
+		ReadTimeout: 30 * time.Second,
+		// Bound idle keep-alive connections so they do not live forever and
+		// leak file descriptors on a busy server.
+		IdleTimeout: 120 * time.Second,
 	}
 
 	// Buffered so the serve goroutine can always report its outcome and exit,

@@ -45,7 +45,7 @@ func toolListIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallToo
 	// CheckVersion is fail-open; the call site exists so a later tool with a
 	// real min_version has the pattern.
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	index := tcr.GetString("index", "")
@@ -57,25 +57,25 @@ func toolListIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallToo
 		// even on the fallback path.
 		names, _, err := listIndices(ctx, c, index)
 		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return mcp.NewToolResultError(format.ToolError("", err)), nil
 		}
 		namesJSON, err := format.FormatJSON(names)
 		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return mcp.NewToolResultError(format.ToolError("", err)), nil
 		}
 		return mcp.NewToolResultText("Indices:\n" + namesJSON), nil
 
 	case index != "":
 		body, err := c.IndexDetail(ctx, index)
 		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return mcp.NewToolResultError(format.ToolError("", err)), nil
 		}
 		return mcp.NewToolResultText("Index information for " + index + ":\n" + string(body)), nil
 
 	default:
 		body, isFallback, err := listIndicesRaw(ctx, c, index)
 		if err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return mcp.NewToolResultError(format.ToolError("", err)), nil
 		}
 		text := "All indices information:\n" + string(body)
 		if isFallback {

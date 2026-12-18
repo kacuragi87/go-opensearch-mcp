@@ -64,10 +64,12 @@ func Hooks(m *metrics.Metrics) *mcpgo.Hooks {
 	})
 
 	hooks.AddOnError(func(_ context.Context, _ any, method mcp.MCPMethod, _ any, err error) {
+		// Count by method only. err.Error() would create unbounded cardinality:
+		// every distinct error message becomes a new series. The method is the
+		// stable dimension; the error detail belongs in the log, not the metric.
 		m.Count(fmt.Sprintf(
-			`mcp_opensearch_error_total{method="%s",error="%s"}`,
+			`mcp_opensearch_error_total{method="%s"}`,
 			sanitiseLabel(string(method)),
-			sanitiseLabel(err.Error()),
 		))
 	})
 

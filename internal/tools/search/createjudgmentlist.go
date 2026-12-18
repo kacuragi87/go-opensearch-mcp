@@ -38,16 +38,16 @@ func toolCreateJudgmentListHandler(ctx context.Context, c *client.Client, tcr mc
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	ratingsStr, err := tcr.RequireString("judgment_ratings")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	description := tcr.GetString("description", "")
 
@@ -55,6 +55,9 @@ func toolCreateJudgmentListHandler(ctx context.Context, c *client.Client, tcr mc
 	var ratings []any
 	if err := json.Unmarshal([]byte(ratingsStr), &ratings); err != nil {
 		return mcp.NewToolResultError("judgment_ratings must be a JSON array: " + err.Error()), nil
+	}
+	if ratings == nil {
+		return mcp.NewToolResultError("judgment_ratings must be a JSON array: null"), nil
 	}
 
 	body := map[string]any{
@@ -68,17 +71,17 @@ func toolCreateJudgmentListHandler(ctx context.Context, c *client.Client, tcr mc
 
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateJudgmentList(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Judgment created:\n" + formatted), nil
 }

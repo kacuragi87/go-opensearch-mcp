@@ -30,11 +30,11 @@ func toolListClustersHandler(ctx context.Context, c *client.Client, tcr mcp.Call
 
 	name, err := c.ClusterName(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	namesJSON, err := format.FormatJSON([]string{name})
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Available clusters:\n" + namesJSON), nil
 }

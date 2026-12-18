@@ -30,17 +30,17 @@ func toolGetAllocationHandler(ctx context.Context, c *client.Client, tcr mcp.Cal
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	body, err := c.CatAllocationRaw(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	var rows []orderedmap.OrderedMap
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	if len(rows) == 0 {

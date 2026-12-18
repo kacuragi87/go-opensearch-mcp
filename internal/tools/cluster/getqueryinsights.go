@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
@@ -25,12 +26,12 @@ func toolGetQueryInsightsHandler(ctx context.Context, c *client.Client, tcr mcp.
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 2, Minor: 12, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	body, err := c.QueryInsightsRaw(ctx)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	// Raw bytes are the cluster's compact JSON (indices precedent).

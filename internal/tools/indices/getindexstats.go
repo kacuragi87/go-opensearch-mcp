@@ -1,6 +1,7 @@
 package indices
 
 import (
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	"context"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
@@ -31,7 +32,7 @@ func toolGetIndexStatsHandler(ctx context.Context, c *client.Client, tcr mcp.Cal
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	index, idxErr := requireIndex(tcr)
@@ -42,7 +43,7 @@ func toolGetIndexStatsHandler(ctx context.Context, c *client.Client, tcr mcp.Cal
 
 	body, err := c.IndexStatsRaw(ctx, index, metric)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	// Raw bytes are the cluster's compact JSON (see IndexMappingRaw).
 	message := "Statistics for index: " + index

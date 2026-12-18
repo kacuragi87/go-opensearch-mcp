@@ -100,10 +100,11 @@ func ParseVersion(s string) (Version, error) {
 // every tool call that needs a version would otherwise pay a round trip, which is
 // exactly the per-call `GET /` the Python version was criticised for.
 //
-// A failure is not cached: the entry stays empty, the next caller probes again,
-// and a cluster that recovers becomes usable without a restart. Concurrent
-// callers are served by one probe — versionWait is non-nil while a probe is in
-// flight, so later arrivals wait on the channel instead of probing in parallel.
+// A failure is cached as lastErr: waiters return it immediately rather than
+// becoming the next prober. A fresh arrival (no waiter) probes again, so a
+// cluster that recovers becomes usable without a restart. Concurrent callers
+// are served by one probe — versionWait is non-nil while a probe is in flight,
+// so later arrivals wait on the channel instead of probing in parallel.
 // This function returns the probe's real error; only CheckVersion is fail-open.
 func (c *Client) ClusterVersion(ctx context.Context) (Version, error) {
 	for {
@@ -112,6 +113,11 @@ func (c *Client) ClusterVersion(ctx context.Context) (Version, error) {
 			v := *c.version
 			c.versionMu.Unlock()
 			return v, nil
+		}
+		if c.lastErr != nil {
+			err := c.lastErr
+			c.versionMu.Unlock()
+			return Version{}, err
 		}
 		if wait := c.versionWait; wait != nil {
 			c.versionMu.Unlock()
@@ -134,14 +140,13 @@ func (c *Client) ClusterVersion(ctx context.Context) (Version, error) {
 		c.versionMu.Lock()
 		if err == nil {
 			c.version = &v
+			c.lastErr = nil
+		} else {
+			c.lastErr = err
 		}
 		c.versionWait = nil
-		c.versionMu.Unlock()
-		// Closed after the result is stored and the wait slot is free, so a waiter
-		// that wakes either finds the version or finds the slot empty and probes
-		// itself. Closing under the lock would be equivalent for correctness but
-		// would wake waiters that immediately contend for it.
 		close(ready)
+		c.versionMu.Unlock()
 
 		if err != nil {
 			return Version{}, err

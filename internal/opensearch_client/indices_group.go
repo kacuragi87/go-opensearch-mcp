@@ -1,8 +1,8 @@
 package opensearch_client
 
 import (
+	"bytes"
 	"context"
-	"strings"
 
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
 )
@@ -81,7 +81,7 @@ func (c *Client) CatAllocationRaw(ctx context.Context) ([]byte, error) {
 func (c *Client) SearchRaw(ctx context.Context, index string, body []byte) ([]byte, error) {
 	req := opensearchapi.SearchReq{
 		Indices: []string{index},
-		Body:    strings.NewReader(string(body)),
+		Body:    bytes.NewReader(body),
 	}
 	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.SearchResp, error) {
 		return c.api.Search(ctx, &req)

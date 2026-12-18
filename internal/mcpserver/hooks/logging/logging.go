@@ -7,6 +7,7 @@ package logging
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -34,12 +35,12 @@ func Hooks(log *slog.Logger) *mcpgo.Hooks {
 		hooks  = &mcpgo.Hooks{}
 	)
 
-	hooks.AddBeforeCallTool(func(_ context.Context, id any, message *mcp.CallToolRequest) {
-		starts.Store(id, time.Now())
+	hooks.AddBeforeCallTool(func(ctx context.Context, id any, message *mcp.CallToolRequest) {
+		starts.Store(sessionKey(ctx, id), time.Now())
 	})
 
-	hooks.AddAfterCallTool(func(_ context.Context, id any, message *mcp.CallToolRequest, result any) {
-		start, ok := starts.LoadAndDelete(id)
+	hooks.AddAfterCallTool(func(ctx context.Context, id any, message *mcp.CallToolRequest, result any) {
+		start, ok := starts.LoadAndDelete(sessionKey(ctx, id))
 		if !ok {
 			return
 		}
@@ -52,13 +53,24 @@ func Hooks(log *slog.Logger) *mcpgo.Hooks {
 		logging.ToolCalled(log, name, elapsed, err)
 	})
 
-	hooks.AddOnError(func(_ context.Context, id any, method mcp.MCPMethod, _ any, _ error) {
+	hooks.AddOnError(func(ctx context.Context, id any, method mcp.MCPMethod, _ any, _ error) {
 		if method == mcp.MethodToolsCall {
-			starts.Delete(id)
+			starts.Delete(sessionKey(ctx, id))
 		}
 	})
 
 	return hooks
+}
+
+// sessionKey combines the session ID with the JSON-RPC id so that concurrent
+// clients in stateless HTTP (which all number from id:1) do not overwrite each
+// other. mcp-go passes a session per HTTP request via ClientSessionFromContext.
+func sessionKey(ctx context.Context, id any) string {
+	session := mcpgo.ClientSessionFromContext(ctx)
+	if session == nil {
+		return fmt.Sprintf("stdio:%v", id)
+	}
+	return fmt.Sprintf("%s:%v", session.SessionID(), id)
 }
 
 // toolErrorText returns the first text content of an error result, so the log

@@ -39,16 +39,16 @@ func toolCreateQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 3, Minor: 1, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	name, err := tcr.RequireString("name")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	queriesStr, err := tcr.RequireString("queries")
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	description := tcr.GetString("description", "")
 
@@ -56,6 +56,9 @@ func toolCreateQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	var queries []any
 	if err := json.Unmarshal([]byte(queriesStr), &queries); err != nil {
 		return mcp.NewToolResultError("queries must be a JSON array: " + err.Error()), nil
+	}
+	if queries == nil {
+		return mcp.NewToolResultError("queries must be a JSON array: null"), nil
 	}
 
 	// Build querySetQueries: each string becomes {"queryText": str}, each dict
@@ -90,17 +93,17 @@ func toolCreateQuerySetHandler(ctx context.Context, c *client.Client, tcr mcp.Ca
 	}
 	bodyJSON, err := json.Marshal(body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateQuerySet(ctx, bodyJSON)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	formatted, err := format.FormatJSON(json.RawMessage(resp))
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	return mcp.NewToolResultText("Query set created:\n" + formatted), nil
 }

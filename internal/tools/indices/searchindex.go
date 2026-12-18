@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 
+	formatpkg "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
@@ -55,22 +56,22 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 
 	queryRaw, err := queryDSLBytes(tcr)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(formatpkg.ToolError("", err)), nil
 	}
 
 	normalized, err := normalizeScientificNotation(queryRaw)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(formatpkg.ToolError("", err)), nil
 	}
 
 	body, err := searchIndexBody(normalized, size, maxSizeLimit)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(formatpkg.ToolError("", err)), nil
 	}
 
 	resp, err := c.SearchRaw(ctx, index, body)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(formatpkg.ToolError("", err)), nil
 	}
 
 	if format == "csv" {
@@ -81,7 +82,7 @@ func toolSearchIndexHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 		dec.UseNumber()
 		var result any
 		if err := dec.Decode(&result); err != nil {
-			return mcp.NewToolResultError(err.Error()), nil
+			return mcp.NewToolResultError(formatpkg.ToolError("", err)), nil
 		}
 		return mcp.NewToolResultText("Search results from " + index + " (CSV format):\n" + hitsToCSV(result)), nil
 	}
@@ -148,6 +149,9 @@ func searchIndexBody(query json.RawMessage, size, maxLimit int) ([]byte, error) 
 	dec.UseNumber()
 	if err := dec.Decode(&m); err != nil {
 		return nil, err
+	}
+	if m == nil {
+		return nil, errors.New("query_dsl must be a JSON object")
 	}
 	effective := size
 	if effective > maxLimit {

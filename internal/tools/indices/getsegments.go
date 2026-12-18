@@ -39,19 +39,19 @@ func toolGetSegmentsHandler(ctx context.Context, c *client.Client, tcr mcp.CallT
 	}
 
 	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	index := tcr.GetString("index", "")
 
 	body, err := c.CatSegmentsRaw(ctx, index)
 	if err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	var rows []map[string]any
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return mcp.NewToolResultError(err.Error()), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	cells := make([][]string, len(rows))
