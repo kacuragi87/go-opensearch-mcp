@@ -44,6 +44,28 @@ func TestGenericOpenSearchAPIQueryParams(t *testing.T) {
 	}
 }
 
+// TestGenericOpenSearchAPIQueryParamsLargeNumber pins that query_params
+// numbers survive the decode without precision loss or exponent encoding:
+// the production path decodes JSON, where every number is float64 — 1000000
+// must stay 1000000, not 1e+06, and a value above 2^53 must not round.
+func TestGenericOpenSearchAPIQueryParamsLargeNumber(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{
+		"/dev/_search": `{"hits":{"hits":[]}}`,
+	})
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":         "/dev/_search",
+		"method":       "GET",
+		"query_params": map[string]any{"size": 1000000, "epoch": 1735689600123456789},
+	})
+	if isError {
+		t.Fatal("tool error")
+	}
+	last := fc.lastRequest(t)
+	if last.Query != "epoch=1735689600123456789&size=1000000" {
+		t.Errorf("query = %q; want the exact integers, no exponent or rounding", last.Query)
+	}
+}
+
 func TestGenericOpenSearchAPIPOSTBody(t *testing.T) {
 	fc := startCluster(t, "", map[string]string{
 		"/dev/_doc": `{"_index":"dev"}`,

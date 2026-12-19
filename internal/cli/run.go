@@ -16,10 +16,10 @@ import (
 	"runtime"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
-	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 )
 
 // Run is the whole of main: parse, resolve, build the client, serve. It returns
@@ -110,9 +110,9 @@ func Run(ctx context.Context, args []string) int {
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel, so any startup banner here would be protocol corruption.
 	//
-	// Tool count 34: indices 8 + cluster 7 + search 19. Keep in sync with the
-	// mcpserver/tools.Register list. Category count 0 until the policy slice.
-	logging.ConfigLoaded(log, cfg.Server.Transport, 34, 0)
+	// Tool count 36: indices 8 + cluster 7 + search 19 + core 2. Keep in sync
+	// with the mcpserver/tools.Register list. Category count 0 until the policy slice.
+	logging.ConfigLoaded(log, cfg.Server.Transport, 36, 0)
 
 	srv := mcpserver.New(mcpserver.Config{
 		Transport: cfg.Server.Transport,

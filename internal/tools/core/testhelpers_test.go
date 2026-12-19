@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -101,12 +102,22 @@ func (fc *fakeCluster) lastRequest(t *testing.T) recordedRequest {
 }
 
 // call invokes a handler the way a tools/call does and returns its text and
-// isError, failing on a Go error.
+// isError, failing on a Go error. The arguments are delivered the way the MCP
+// wire does: the raw envelope is preserved AND Arguments is unmarshalled from
+// it, so numbers arrive as float64 exactly as production delivers them — the
+// handler then exercises the same decode path the wire drives.
 func call(t *testing.T, handler func(context.Context, *client.Client, mcp.CallToolRequest) (*mcp.CallToolResult, error), c *client.Client, args map[string]any) (string, bool) {
 	t.Helper()
 	tcr := mcp.CallToolRequest{}
 	if args != nil {
-		tcr.Params.Arguments = args
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatalf("marshal args: %v", err)
+		}
+		tcr.Params.RawArguments = raw
+		if err := json.Unmarshal(raw, &tcr.Params.Arguments); err != nil {
+			t.Fatalf("unmarshal args: %v", err)
+		}
 	}
 	res, err := handler(context.Background(), c, tcr)
 	if err != nil {

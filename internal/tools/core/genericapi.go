@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -93,11 +94,38 @@ func toolGenericOpenSearchAPIHandler(ctx context.Context, c *client.Client, tcr 
 }
 
 // queryParams decodes query_params into url.Values plus the decoded map for
-// the message. Values are rendered with fmt.Sprint (Python's urlencode on the
-// dict), so numbers keep their literal form and booleans become true/false;
-// the message shows the map itself (Python f-string on the dict), not the
-// url.Values slice form.
+// the message. Numbers are decoded with UseNumber so integers above 2^53 keep
+// their literal form (the bodyBytes pattern): the wire delivers every JSON
+// number as float64, and fmt.Sprint(float64) would exponent-encode 1000000 as
+// 1e+06 and round the epoch-millis value. json.Number renders exactly; other
+// values (bool, string) render through fmt.Sprint. The message shows the
+// decoded map itself (Python f-string on the dict), not the url.Values slice
+// form.
 func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
+	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, nil, err
+		}
+		q, ok := env["query_params"]
+		if !ok || len(q) == 0 || string(q) == "null" {
+			return nil, nil, nil
+		}
+		var m map[string]json.Number
+		dec := json.NewDecoder(bytes.NewReader(q))
+		dec.UseNumber()
+		if err := dec.Decode(&m); err != nil {
+			return nil, nil, err
+		}
+		out := url.Values{}
+		values := make(map[string]any, len(m))
+		for k, v := range m {
+			out[k] = []string{v.String()}
+			values[k] = v
+		}
+		return out, values, nil
+	}
+
 	args := tcr.GetArguments()
 	v, ok := args["query_params"]
 	if !ok || v == nil {
@@ -108,10 +136,21 @@ func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
 		return nil, nil, fmt.Errorf("query_params must be an object")
 	}
 	out := url.Values{}
+	values := make(map[string]any, len(m))
 	for k, val := range m {
-		out[k] = []string{fmt.Sprint(val)}
+		out[k] = []string{formatParamValue(val)}
+		values[k] = val
 	}
-	return out, m, nil
+	return out, values, nil
+}
+
+// formatParamValue renders one query_params value for the wire: json.Number
+// keeps its literal form, everything else renders through fmt.Sprint.
+func formatParamValue(val any) string {
+	if n, ok := val.(json.Number); ok {
+		return n.String()
+	}
+	return fmt.Sprint(val)
 }
 
 // bodyBytes extracts body from the arguments. The raw envelope is preferred
