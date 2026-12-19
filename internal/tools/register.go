@@ -2,6 +2,7 @@ package tools
 
 import (
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/agenticmemory"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/cluster"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/core"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
@@ -20,4 +21,5 @@ func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config) {
 	cluster.Register(s, c)
 	search.Register(s, c)
 	core.Register(s, c)
+	agenticmemory.Register(s, c, cfg.AgenticMemory)
 }
