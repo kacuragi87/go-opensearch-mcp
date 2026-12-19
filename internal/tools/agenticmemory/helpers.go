@@ -1,0 +1,59 @@
+package agenticmemory
+
+import (
+	"encoding/json"
+	"fmt"
+
+	mcp "github.com/mark3labs/mcp-go/mcp"
+)
+
+// resolveContainerID applies the reference's injection contract: the
+// memory_container_id call argument wins when present and non-empty; else the
+// configured value fills in; else an error naming the argument and both
+// settings.
+func resolveContainerID(tcr mcp.CallToolRequest, cfg Config) (string, error) {
+	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return "", err
+		}
+		if b, ok := env["memory_container_id"]; ok && len(b) > 0 && string(b) != "null" {
+			var s string
+			if err := json.Unmarshal(b, &s); err != nil {
+				return "", err
+			}
+			if s != "" {
+				return s, nil
+			}
+		}
+	}
+	args := tcr.GetArguments()
+	if s, ok := args["memory_container_id"].(string); ok && s != "" {
+		return s, nil
+	}
+	if cfg.MemoryContainerID != "" {
+		return cfg.MemoryContainerID, nil
+	}
+	return "", fmt.Errorf("memory_container_id is required: pass it as a tool argument or set tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID")
+}
+
+// rawField extracts one argument from the raw envelope (the bodyBytes pattern
+// from genericapi.go): mcp-go decodes Arguments with plain json.Unmarshal, so
+// integers above 2^53 become float64 and a map round-trip would lose their
+// literal form; GetRawArguments preserves the exact bytes. (nil, false, nil)
+// when the field is absent or null; the decode error when the envelope is
+// malformed.
+func rawField(tcr mcp.CallToolRequest, name string) (json.RawMessage, bool, error) {
+	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, false, err
+		}
+		b, ok := env[name]
+		if !ok || len(b) == 0 || string(b) == "null" {
+			return nil, false, nil
+		}
+		return b, true, nil
+	}
+	return nil, false, nil
+}

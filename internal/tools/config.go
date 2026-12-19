@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/agenticmemory"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 )
 
@@ -21,6 +22,8 @@ type Config struct {
 	// Indices carries the indices-domain tool configuration (per-tool blocks
 	// mapped from TOML).
 	Indices indices.Config `toml:"indices"`
+	// AgenticMemory carries the agentic-memory-domain tool configuration.
+	AgenticMemory agenticmemory.Config `toml:"agentic_memory"`
 }
 
 // Category is a user-named group of tools, so a deployment can enable "finops"
