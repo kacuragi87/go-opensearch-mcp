@@ -14,7 +14,7 @@ Requires Docker. The test suite:
 2. Seeds the `dev` index with test data
 3. Builds the server from the repo's Dockerfile
 4. Runs a full MCP session over streamable HTTP
-5. Exercises all 36 tools through the MCP client
+5. Exercises the registered tools (43 total) through the MCP client
 
 ## Coverage
 
@@ -23,7 +23,7 @@ Requires Docker. The test suite:
 - **Search tools**: 14 CRUD operations + 4 search tools (SearchQuerySets, SearchSearchConfigurations, SearchJudgments, SearchExperiments)
 - **Core tools**: 2 tools (PPLQuery, GenericOpenSearchApi)
 
-Total: **32 tests** covering 31 of the 36 tools.
+Total: **34 tests** covering 33 of the 43 tools (the 7 agentic memory tools get 2 error-form wire tests; see tests/e2e/README.md).
 
 ## Skipped tools
 

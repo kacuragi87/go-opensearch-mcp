@@ -11,6 +11,9 @@ server that exposes OpenSearch as tools over the Model Context Protocol.
 | cluster | `internal/tools/cluster` | ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights |
 | search | `internal/tools/search` | Search Relevance Workbench (19 tools) |
 | core | `internal/tools/core` | PPLQuery, GenericOpenSearchApi |
+| agentic memory | `internal/tools/agenticmemory` | CreateAgenticMemorySession, AddAgenticMemories, GetAgenticMemory, UpdateAgenticMemory, DeleteAgenticMemoryByID, DeleteAgenticMemoryByQuery, SearchAgenticMemory (7 tools, category `agentic_memory`, min version 3.3.0) |
+
+Total: 43 tools.
 
 ## Known limitations
 

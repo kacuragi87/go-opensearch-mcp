@@ -110,9 +110,10 @@ func Run(ctx context.Context, args []string) int {
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel, so any startup banner here would be protocol corruption.
 	//
-	// Tool count 36: indices 8 + cluster 7 + search 19 + core 2. Keep in sync
-	// with the mcpserver/tools.Register list. Category count 0 until the policy slice.
-	logging.ConfigLoaded(log, cfg.Server.Transport, 36, 0)
+	// Tool count 43: indices 8 + cluster 7 + search 19 + core 2 + agentic
+	// memory 7. Keep in sync with the mcpserver/tools.Register list. Category
+	// count 0 until the policy slice.
+	logging.ConfigLoaded(log, cfg.Server.Transport, 43, 0)
 
 	srv := mcpserver.New(mcpserver.Config{
 		Transport: cfg.Server.Transport,

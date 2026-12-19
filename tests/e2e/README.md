@@ -15,9 +15,16 @@ features that the vanilla OpenSearch testcontainer does not have:
   model. ML Commons is an OpenSearch plugin for machine learning models; setting
   one up requires a model download, API keys, and inference resources.
 
+- **Agentic memory tools** (7 tools): require the ML Commons memory endpoints,
+  absent on the vanilla testcontainer. Only the error-form wire tests run
+  (CreateAgenticMemorySessionTool and SearchAgenticMemoryTool); a
+  plugin-backed stand must answer with the results prefixes.
+
 These tools have unit tests that verify their handler logic; e2e coverage is
 not possible without a cluster that has the plugins.
 
 The e2e suite covers 16 of the 19 search tools, all 8 indices tools, all 7
 cluster tools, and both core tools (PPLQuery accepts the absent-plugin error
-form; GenericOpenSearchApi hits /_cluster/health).
+form; GenericOpenSearchApi hits /_cluster/health). Of the 7 agentic memory
+tools, two get error-form wire tests (see the note above); the rest are
+covered by unit tests.
