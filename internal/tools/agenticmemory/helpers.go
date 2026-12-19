@@ -3,7 +3,6 @@ package agenticmemory
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
@@ -13,29 +12,23 @@ import (
 // configured value fills in; else an error naming the argument and both
 // settings.
 func resolveContainerID(tcr mcp.CallToolRequest, cfg Config) (string, error) {
-	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
-		var env map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &env); err != nil {
+	raw, ok, err := rawField(tcr, "memory_container_id")
+	if err != nil {
+		return "", err
+	}
+	if ok {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
 			return "", err
 		}
-		if b, ok := env["memory_container_id"]; ok && len(b) > 0 && string(b) != "null" {
-			var s string
-			if err := json.Unmarshal(b, &s); err != nil {
-				return "", err
-			}
-			if s != "" {
-				return s, nil
-			}
+		if s != "" {
+			return s, nil
 		}
-	}
-	args := tcr.GetArguments()
-	if s, ok := args["memory_container_id"].(string); ok && s != "" {
-		return s, nil
 	}
 	if cfg.MemoryContainerID != "" {
 		return cfg.MemoryContainerID, nil
 	}
-	return "", fmt.Errorf("memory_container_id is required: pass it as a tool argument or set tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID")
+	return "", errors.New("memory_container_id is required: pass it as a tool argument or set tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID")
 }
 
 // rawField extracts one argument from the raw envelope (the bodyBytes pattern

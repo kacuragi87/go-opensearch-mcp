@@ -7,8 +7,6 @@ import (
 
 const deleteByIDPath = "/_plugins/_ml/memory_containers/c1/memories/working/x1"
 
-const deleteResponse = `{"result":"deleted"}`
-
 // TestDeleteAgenticMemoryByID pins the happy path: the request carries the
 // type and id as path segments, the message is "Memory deleted:" plus the
 // verbatim response.

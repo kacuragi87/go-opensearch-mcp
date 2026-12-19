@@ -14,6 +14,10 @@ import (
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 
+// deleteResponse is the fake-cluster answer shared by the two delete tool
+// tests.
+const deleteResponse = `{"result":"deleted"}`
+
 // opensearchConfigFor builds a client config pointing at url with verification
 // off (httptest certificates are self-signed).
 func opensearchConfigFor(url string) client.Config {
@@ -94,6 +98,15 @@ func (fc *fakeCluster) lastRequest(t *testing.T) recordedRequest {
 		t.Fatal("no requests recorded")
 	}
 	return fc.seen[len(fc.seen)-1]
+}
+
+// requests returns every recorded request (lastRequest fatals on an empty
+// recorder; this one does not, for the "no request reached the endpoint"
+// assertion).
+func (fc *fakeCluster) requests() []recordedRequest {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return append([]recordedRequest{}, fc.seen...)
 }
 
 // call invokes a handler the way a tools/call does and returns its text and

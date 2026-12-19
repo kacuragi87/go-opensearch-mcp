@@ -72,6 +72,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
 		"allow_write", "tools",
 		"max_size_limit",
+		"memory_container_id",
 	}
 	for _, key := range specKeys {
 		// A key appears either as `key = value` or in TOML's dotted form

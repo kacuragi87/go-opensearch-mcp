@@ -246,6 +246,13 @@ func TestUpdateAgenticMemoryToolFieldExclusivity(t *testing.T) {
 			if !strings.Contains(text, tt.want) {
 				t.Errorf("text = %q; want it to contain %q", text, tt.want)
 			}
+			// No request may reach an update endpoint; the version probe on "/"
+			// is the only request allowed.
+			for _, req := range fc.requests() {
+				if req.Path == updateSessionsPath || req.Path == updateWorkingPath || req.Path == updateLongTermPath {
+					t.Errorf("validation error reached the endpoint: %s %s", req.Method, req.Path)
+				}
+			}
 		})
 	}
 }
@@ -276,5 +283,11 @@ func TestUpdateAgenticMemoryToolDefinition(t *testing.T) {
 		if _, ok := props[key]; !ok {
 			t.Errorf("schema missing %q", key)
 		}
+	}
+	// messages carries item structure (role + content items), per the
+	// reference's MessageItem.
+	items, _ := props["messages"].(map[string]any)["items"]
+	if items == nil {
+		t.Errorf("messages schema has no items structure")
 	}
 }

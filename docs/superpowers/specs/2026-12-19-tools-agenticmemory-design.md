@@ -85,9 +85,11 @@ long-term, history; Update restricts to sessions/working/long-term.
 - **AddMemories**: `payload_type` (required: conversational|data),
   `messages` (required for conversational, prohibited for data),
   `structured_data` (required for data, prohibited for conversational),
-  `binary_data` optional; at least one content field
-  (messages|structured_data|binary_data) required; optional `namespace`,
-  `metadata`, `tags`, `infer` (bool, default false).
+  `binary_data` optional; `payload_type`'s two values already force at least
+  one content field (the params.py "at least one content field" check is dead
+  for a valid payload_type, as it is in Python); optional `namespace`,
+  `metadata`, `tags`, `infer` (bool, default false — always sent in the body,
+  because the reference's `model_dump(exclude_none=True)` emits the default).
 - **Get/DeleteByID**: `type` (required, all four values), `id` (required).
 - **Update**: `type` (required, three values — no history), `id` (required);
   field sets exclusive per type; working/long-term need ≥1 updatable field
@@ -137,9 +139,11 @@ Path escaping via `url.PathEscape` on every path segment (reference uses
   messages per repo convention) → wrapper → message + verbatim body.
 - Shared: container-ID resolution, body assembly helpers (querybody.go
   raw-envelope pattern — `json.RawMessage` so big integers keep their form).
-- Category name constant: `CategoryAgenticMemory = "agentic_memory"` reserved
-  in `internal/config/validate.go builtinCategories()` (fourth reserved name,
-  next to core_tools/monitoring/observability).
+- Category name: `"agentic_memory"` is reserved in
+  `internal/config/validate.go builtinCategories()` (fourth reserved name,
+  next to core_tools/monitoring/observability). The literal is the house
+  pattern — the three sibling names are literals in the same slice; no
+  exported constant is added.
 
 ### Config (`internal/config`)
 

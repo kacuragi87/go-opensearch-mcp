@@ -127,4 +127,9 @@ func TestSearchAgenticMemoryDefinition(t *testing.T) {
 			t.Errorf("schema missing %q", key)
 		}
 	}
+	// sort carries item structure (field → order), per the reference's sort spec.
+	items, _ := props["sort"].(map[string]any)["items"]
+	if items == nil {
+		t.Errorf("sort schema has no items structure")
+	}
 }

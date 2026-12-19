@@ -32,7 +32,20 @@ func toolSearchAgenticMemory() mcp.Tool {
 			mcp.Required(),
 		),
 		mcp.WithArray("sort",
-			mcp.Description("Sort specification for the search results."),
+			mcp.Description("Sort specification for the search results, e.g. [{\"created_time\": {\"order\": \"desc\"}}]."),
+			mcp.Items(map[string]any{
+				"type":        "object",
+				"description": "One sort clause: a field name mapped to its order object, e.g. {\"created_time\": {\"order\": \"desc\"}}.",
+				"additionalProperties": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"order": map[string]any{
+							"type":        "string",
+							"description": "The sort order (e.g., 'asc' or 'desc').",
+						},
+					},
+				},
+			}),
 		),
 	)
 }

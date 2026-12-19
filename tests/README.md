@@ -20,10 +20,18 @@ Requires Docker. The test suite:
 
 - **Indices tools**: 8 tools (ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex)
 - **Cluster tools**: 7 tools (ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights)
-- **Search tools**: 14 CRUD operations + 4 search tools (SearchQuerySets, SearchSearchConfigurations, SearchJudgments, SearchExperiments)
+- **Search tools**: 19 tools total (SampleQuerySet, CreateQuerySet, DeleteQuerySet, GetQuerySet, SearchQuerySets; CreateSearchConfiguration, GetSearchConfiguration, DeleteSearchConfiguration, SearchSearchConfigurations; CreateJudgmentList, CreateUBIJudgmentList, CreateLLMJudgmentList, GetJudgmentList, DeleteJudgmentList, SearchJudgments; CreateExperiment, GetExperiment, DeleteExperiment, SearchExperiments) — 14 exercised by name in e2e (16 of the 19 per tests/e2e/README.md, which counts tools exercised inside other funcs' setup/cleanup); the three plugin-gated ones below are Skip'd
 - **Core tools**: 2 tools (PPLQuery, GenericOpenSearchApi)
+- **Agentic memory tools**: 7 tools (CreateAgenticMemorySession, AddAgenticMemories, GetAgenticMemory, UpdateAgenticMemory, DeleteAgenticMemoryByID, DeleteAgenticMemoryByQuery, SearchAgenticMemory) — 2 error-form wire tests (CreateAgenticMemorySession, SearchAgenticMemory); the rest are covered by unit tests (the vanilla stand has no ML Commons memory endpoints)
 
-Total: **34 tests** covering 33 of the 43 tools (the 7 agentic memory tools get 2 error-form wire tests; see tests/e2e/README.md).
+Total: **36 test functions** (34 suite methods + `TestE2ESuite` +
+`TestSeedDevIndex`), of which 3 suite methods are Skip'd — the three
+plugin-gated tools listed below. Counting only non-skipped tests as coverage:
+31 suite methods exercising 31 of the 43 tools (8 indices + 7 cluster + 14 of
+the 19 search + 2 core, by primary call; the 2 agentic-memory error-form wire
+tests ride the same suite). 14 distinct search tool names appear as primary
+calls; tests/e2e/README.md's "16 of the 19 search tools" is its own counting
+convention (tools exercised inside a func's setup/cleanup) and is left as-is.
 
 ## Skipped tools
 

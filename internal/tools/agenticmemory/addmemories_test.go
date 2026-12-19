@@ -138,16 +138,22 @@ func TestAddAgenticMemoriesToolValidation(t *testing.T) {
 			if !strings.Contains(text, tt.want) {
 				t.Errorf("text = %q; want it to contain %q", text, tt.want)
 			}
-			if last := fc.lastRequest(t); last.Path == addMemoriesPath {
-				t.Errorf("validation error reached the endpoint: %s %s", last.Method, last.Path)
+			// A validation error must not reach the endpoint: the version probe
+			// on "/" is the only request allowed (lastRequest fatals on an empty
+			// recorder, so check the recorded list instead).
+			for _, req := range fc.requests() {
+				if req.Path == addMemoriesPath {
+					t.Errorf("validation error reached the endpoint: %s %s", req.Method, req.Path)
+				}
 			}
 		})
 	}
 }
 
-// TestAddAgenticMemoriesToolInferDefault pins the Python parity ruling:
-// Python sends only set fields, so an omitted infer leaves no infer key.
-func TestAddAgenticMemoriesToolInferDefault(t *testing.T) {
+// TestAddAgenticMemoriesToolSendsInferFalse pins the Python parity: infer
+// always rides the body — Python's model_dump(exclude_none=True) emits the
+// field's default (False) even when the call omits it.
+func TestAddAgenticMemoriesToolSendsInferFalse(t *testing.T) {
 	fc := startCluster(t, "3.3.0", map[string]string{
 		addMemoriesPath: memoryResponse,
 	})
@@ -159,8 +165,8 @@ func TestAddAgenticMemoriesToolInferDefault(t *testing.T) {
 		t.Fatalf("tool error")
 	}
 	sent := decodeBody(t, fc.lastRequest(t).Body)
-	if _, ok := sent["infer"]; ok {
-		t.Errorf("sent body carries infer: %s", fc.lastRequest(t).Body)
+	if string(sent["infer"]) != "false" {
+		t.Errorf("sent infer = %s; want false (Python always sends it)", sent["infer"])
 	}
 }
 
@@ -206,6 +212,12 @@ func TestAddAgenticMemoriesToolDefinition(t *testing.T) {
 		if _, ok := props[key]; !ok {
 			t.Errorf("schema missing %q", key)
 		}
+	}
+	// messages carries item structure (role + content items), per the
+	// reference's MessageItem.
+	items, _ := props["messages"].(map[string]any)["items"]
+	if items == nil {
+		t.Errorf("messages schema has no items structure")
 	}
 }
 

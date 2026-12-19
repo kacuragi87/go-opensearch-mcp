@@ -30,7 +30,7 @@ func (c *Client) AddAgenticMemoriesRaw(ctx context.Context, containerID string, 
 }
 
 // GetAgenticMemoryRaw returns the raw body of
-// GET /_plugins/_ml/memory_containers/{id}/memories/{type}/{id}.
+// GET /_plugins/_ml/memory_containers/{container_id}/memories/{type}/{memory_id}.
 func (c *Client) GetAgenticMemoryRaw(ctx context.Context, containerID, memoryType, id string) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodGet, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories/" + url.PathEscape(memoryType) + "/" + url.PathEscape(id),
@@ -38,7 +38,7 @@ func (c *Client) GetAgenticMemoryRaw(ctx context.Context, containerID, memoryTyp
 }
 
 // UpdateAgenticMemoryRaw returns the raw body of
-// PUT /_plugins/_ml/memory_containers/{id}/memories/{type}/{id}.
+// PUT /_plugins/_ml/memory_containers/{container_id}/memories/{type}/{memory_id}.
 func (c *Client) UpdateAgenticMemoryRaw(ctx context.Context, containerID, memoryType, id string, body []byte) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodPut, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories/" + url.PathEscape(memoryType) + "/" + url.PathEscape(id),
@@ -47,7 +47,7 @@ func (c *Client) UpdateAgenticMemoryRaw(ctx context.Context, containerID, memory
 }
 
 // DeleteAgenticMemoryByIDRaw returns the raw body of
-// DELETE /_plugins/_ml/memory_containers/{id}/memories/{type}/{id}.
+// DELETE /_plugins/_ml/memory_containers/{container_id}/memories/{type}/{memory_id}.
 func (c *Client) DeleteAgenticMemoryByIDRaw(ctx context.Context, containerID, memoryType, id string) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodDelete, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories/" + url.PathEscape(memoryType) + "/" + url.PathEscape(id),

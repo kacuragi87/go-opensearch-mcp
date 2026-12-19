@@ -162,8 +162,10 @@ Body: only present fields. Message: `"Memories added:\n" + body`.
 `addmemories_test.go`:
 - `TestAddAgenticMemoriesToolConversational` — messages + payload_type → request path `.../memories`, body carries messages.
 - `TestAddAgenticMemoriesToolData` — structured_data.
-- `TestAddAgenticMemoriesToolValidation` — table: missing messages for conversational; structured_data with conversational; missing structured_data for data; messages with data; no content field at all; bad payload_type — each asserts isError + message naming the rule.
-- `TestAddAgenticMemoriesToolInferDefault` — infer omitted → body has no `infer` key (or false — pin whichever the body carries; Python sends only set fields, so omit).
+- `TestAddAgenticMemoriesToolValidation` — table: missing messages for conversational; structured_data with conversational; missing structured_data for data; messages with data; bad payload_type — each asserts isError + message naming the rule. (The "at least one content field" rule is unreachable for a valid payload_type — the enum makes a third payload_type impossible — and is not tested, matching Python's dead check.)
+- `TestAddAgenticMemoriesToolSendsInferFalse` — infer omitted → body carries
+  `"infer":false` (the reference's `model_dump(exclude_none=True)` emits the
+  field's default `False`, so Python always sends infer; the Go port matches).
 
 - [ ] **Step 2: Run tests to verify they fail**
 

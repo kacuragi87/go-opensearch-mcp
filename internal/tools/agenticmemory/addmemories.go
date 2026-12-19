@@ -29,6 +29,32 @@ func toolAddAgenticMemories() mcp.Tool {
 		),
 		mcp.WithArray("messages",
 			mcp.Description("A list of messages for a conversational payload. Required when payload_type is 'conversational'."),
+			mcp.Items(map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"role": map[string]any{
+						"type":        "string",
+						"description": "The role of the entity (e.g., 'user', 'assistant').",
+					},
+					"content": map[string]any{
+						"type":        "array",
+						"description": "A list of content items for this message.",
+						"items": map[string]any{
+							"type": "object",
+							"properties": map[string]any{
+								"text": map[string]any{
+									"type":        "string",
+									"description": "The text content of the message.",
+								},
+								"type": map[string]any{
+									"type":        "string",
+									"description": "The type of the content (e.g., 'text').",
+								},
+							},
+						},
+					},
+				},
+			}),
 		),
 		mcp.WithObject("structured_data",
 			mcp.Description("Structured data content for data memory. Required when payload_type is 'data'."),
@@ -54,9 +80,10 @@ func toolAddAgenticMemories() mcp.Tool {
 
 // toolAddAgenticMemoriesHandler ports Python's add_agentic_memories_tool. The
 // validation rules come from AddAgenticMemoriesArgs.validate_payload_requirements
-// (params.py), as bare tool errors naming the violated rule; the body carries
-// only the fields the call set (Python sends only set fields — an omitted
-// infer leaves no infer key, per the Python parity ruling).
+// (params.py), as bare tool errors naming the violated rule. payload_type's two
+// values already force at least one content field (messages for
+// conversational, structured_data for data), so params.py's "at least one
+// content field" check is dead for a valid payload_type — as it is in Python.
 func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Config, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if c == nil {
 		return mcp.NewToolResultError("no cluster client"), nil
@@ -96,10 +123,6 @@ func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Co
 	if err != nil {
 		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
-	binaryDataOK, err := rawFieldOK(tcr, "binary_data")
-	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("", err)), nil
-	}
 
 	switch pt {
 	case "conversational":
@@ -117,14 +140,19 @@ func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Co
 			return mcp.NewToolResultError("'messages' should not be provided when payload_type is 'data'"), nil
 		}
 	}
-	// unreachable for a valid payload_type; kept for params.py parity
-	if !messagesOK && !structuredDataOK && !binaryDataOK {
-		return mcp.NewToolResultError("At least one content field (messages, structured_data, or binary_data) must be provided"), nil
-	}
-
 	body, err := memoryBody(tcr, "payload_type", "messages", "structured_data", "binary_data", "namespace", "metadata", "tags", "infer")
 	if err != nil {
 		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+	// infer always rides the body: Python's model_dump(exclude_none=True) emits
+	// the field's default (infer=False) even when the call omits it — it is the
+	// LLM-strategy switch, not a cosmetics field.
+	if _, ok, err := rawField(tcr, "infer"); err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	} else if !ok {
+		// memoryBody closes with '}' and the body always carries payload_type
+		// (required above), so dropping the final byte and re-appending is safe.
+		body = append(body[:len(body)-1], []byte(`,"infer":false}`)...)
 	}
 
 	resp, err := c.AddAgenticMemoriesRaw(ctx, containerID, body)

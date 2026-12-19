@@ -8,55 +8,34 @@ import (
 const getMemoryPath = "/_plugins/_ml/memory_containers/c1/memories/working/x1"
 
 // TestGetAgenticMemoryTool pins the happy path: the request carries the type
-// and id as path segments, the message is "Memory <id> (<type>):" plus the
-// verbatim response, and an id needing escaping arrives percent-encoded.
+// and id as path segments, and the message is "Memory <id> (<type>):" plus the
+// verbatim response. (Wire escaping is pinned by the wrapper test in
+// internal/opensearch_client/agenticmemory_group_test.go.)
 func TestGetAgenticMemoryTool(t *testing.T) {
-	t.Run("happy path", func(t *testing.T) {
-		fc := startCluster(t, "3.3.0", map[string]string{
-			getMemoryPath: `{"id":"x1","memory_type":"working"}`,
-		})
-		text, isError := call(t, toolGetAgenticMemoryHandler, fc.client(t), Config{}, map[string]any{
-			"memory_container_id": "c1",
-			"type":                "working",
-			"id":                  "x1",
-		})
-		if isError {
-			t.Fatalf("tool error: %s", text)
-		}
-		if !strings.HasPrefix(text, "Memory x1 (working):\n") {
-			t.Fatalf("text = %q; want the Memory x1 (working) prefix", text)
-		}
-		if body := text[len("Memory x1 (working):\n"):]; body != `{"id":"x1","memory_type":"working"}` {
-			t.Fatalf("body = %q; want the response verbatim", body)
-		}
-		last := fc.lastRequest(t)
-		if last.Method != "GET" || last.Path != getMemoryPath {
-			t.Fatalf("request = %s %s; want GET %s", last.Method, last.Path, getMemoryPath)
-		}
-		if last.Body != "" {
-			t.Errorf("GET request carried a body: %q", last.Body)
-		}
+	fc := startCluster(t, "3.3.0", map[string]string{
+		getMemoryPath: `{"id":"x1","memory_type":"working"}`,
 	})
-	t.Run("id is escaped on the wire", func(t *testing.T) {
-		// url.PathEscape escapes the slash, but the Go http stack decodes
-		// %2F before routing — the fake cluster's map is keyed by the
-		// decoded path, so register it that way and assert the wire path.
-		const wirePath = "/_plugins/_ml/memory_containers/c1/memories/working/a%2Fb"
-		fc := startCluster(t, "3.3.0", map[string]string{
-			"/_plugins/_ml/memory_containers/c1/memories/working/a/b": `{"id":"a/b","memory_type":"working"}`,
-		})
-		_, isError := call(t, toolGetAgenticMemoryHandler, fc.client(t), Config{}, map[string]any{
-			"memory_container_id": "c1",
-			"type":                "working",
-			"id":                  "a/b",
-		})
-		if isError {
-			t.Fatalf("tool error")
-		}
-		if last := fc.lastRequest(t); last.Path != "/_plugins/_ml/memory_containers/c1/memories/working/a/b" {
-			t.Errorf("request path = %s; want the slash decoded by the Go http stack", last.Path)
-		}
+	text, isError := call(t, toolGetAgenticMemoryHandler, fc.client(t), Config{}, map[string]any{
+		"memory_container_id": "c1",
+		"type":                "working",
+		"id":                  "x1",
 	})
+	if isError {
+		t.Fatalf("tool error: %s", text)
+	}
+	if !strings.HasPrefix(text, "Memory x1 (working):\n") {
+		t.Fatalf("text = %q; want the Memory x1 (working) prefix", text)
+	}
+	if body := text[len("Memory x1 (working):\n"):]; body != `{"id":"x1","memory_type":"working"}` {
+		t.Fatalf("body = %q; want the response verbatim", body)
+	}
+	last := fc.lastRequest(t)
+	if last.Method != "GET" || last.Path != getMemoryPath {
+		t.Fatalf("request = %s %s; want GET %s", last.Method, last.Path, getMemoryPath)
+	}
+	if last.Body != "" {
+		t.Errorf("GET request carried a body: %q", last.Body)
+	}
 }
 
 func TestGetAgenticMemoryToolVersionGate(t *testing.T) {
