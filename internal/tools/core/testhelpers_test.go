@@ -85,20 +85,15 @@ func (fc *fakeCluster) client(t *testing.T) *client.Client {
 	return c
 }
 
-func (fc *fakeCluster) requests() []recordedRequest {
-	fc.mu.Lock()
-	defer fc.mu.Unlock()
-	return append([]recordedRequest(nil), fc.seen...)
-}
-
 // lastRequest returns the most recent recorded request.
 func (fc *fakeCluster) lastRequest(t *testing.T) recordedRequest {
 	t.Helper()
-	reqs := fc.requests()
-	if len(reqs) == 0 {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	if len(fc.seen) == 0 {
 		t.Fatal("no requests recorded")
 	}
-	return reqs[len(reqs)-1]
+	return fc.seen[len(fc.seen)-1]
 }
 
 // call invokes a handler the way a tools/call does and returns its text and
@@ -136,20 +131,4 @@ func textOf(t *testing.T, res *mcp.CallToolResult) (string, bool) {
 		t.Fatalf("content[0] is %T; want TextContent", res.Content[0])
 	}
 	return tc.Text, res.IsError
-}
-
-// clientNewVersionBroken builds a client whose GET / answers 500, so the
-// version probe fails and CheckVersion fails open (the request still runs).
-func clientNewVersionBroken(t *testing.T) (*client.Client, error) {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"probe failed"}`))
-	}))
-	t.Cleanup(srv.Close)
-	c, err := client.New(opensearchConfigFor(srv.URL), nil)
-	if err != nil {
-		return nil, err
-	}
-	return c, nil
 }

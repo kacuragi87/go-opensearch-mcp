@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
@@ -88,9 +89,33 @@ func toolGenericOpenSearchAPIHandler(ctx context.Context, c *client.Client, tcr 
 
 	message := fmt.Sprintf("OpenSearch API Response (%s %s)", method, path)
 	if len(query) > 0 {
-		message += " with query params: " + fmt.Sprint(queryParams)
+		message += " with query params: " + formatQueryParams(queryParams)
 	}
 	return mcp.NewToolResultText(message + ":\n" + string(resp)), nil
+}
+
+// formatQueryParams renders the decoded query_params map for the message in a
+// deterministic key order — Go map iteration is random, so the same request
+// would render differently from run to run. Values print through formatParamValue
+// so json.Number keeps its literal form.
+func formatQueryParams(params map[string]any) string {
+	keys := make([]string, 0, len(params))
+	for k := range params {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(k)
+		b.WriteByte(':')
+		b.WriteString(formatParamValue(params[k]))
+	}
+	b.WriteByte('}')
+	return b.String()
 }
 
 // queryParams decodes query_params into url.Values plus the decoded map for

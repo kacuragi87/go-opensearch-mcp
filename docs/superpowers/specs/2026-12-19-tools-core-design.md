@@ -17,7 +17,10 @@ The maintainer first suggested the group name "common"; on review he chose
 
 - Port `PPLQueryTool` (POST `/_plugins/_ppl`, min_version 2.0.0) and
   `GenericOpenSearchApiTool` (arbitrary path/method, min_version 1.0.0) with
-  byte-level parity to the Python implementations in `refs/`.
+  parity to the Python implementations in `refs/` for schemas, messages and
+  endpoint behaviour. Error strings follow the repo-wide convention (bare
+  `format.ToolError` messages), not Python's `log_tool_error` operation
+  prefixes — the same choice every other domain makes.
 - Follow the cluster/search slice shape exactly: client wrapper(s) in
   `internal/opensearch_client/core_group.go`, one file per tool in
   `internal/tools/core/`, `Register(s, c)` wired from `internal/tools/register.go`.
@@ -104,5 +107,9 @@ The maintainer first suggested the group name "common"; on review he chose
 
 - Exact `format.ToolError` operation strings and message wording (Python
   parity: `PPL query results:`, `OpenSearch API Response (METHOD path)`).
+  Validation errors are bare messages per the repo-wide convention, not
+  Python's `Error validating request:` prefix.
 - `GenericAPIRaw` query-param encoding via `url.Values.Encode` (percent-encoding
-  is the established wire fact from the cluster slice).
+  is the established wire fact from the cluster slice). Numbers are decoded
+  with `json.Number` so integers above 2^53 keep their literal form on the
+  wire.

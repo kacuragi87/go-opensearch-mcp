@@ -36,7 +36,7 @@ func TestGenericOpenSearchAPIQueryParams(t *testing.T) {
 	if isError {
 		t.Fatalf("tool error: %s", text)
 	}
-	if !strings.Contains(text, " with query params: map[size:5]") {
+	if !strings.Contains(text, " with query params: {size:5}") {
 		t.Errorf("text = %q; want the query-params suffix", text)
 	}
 	if last := fc.lastRequest(t); last.Query != "size=5" {
@@ -63,6 +63,25 @@ func TestGenericOpenSearchAPIQueryParamsLargeNumber(t *testing.T) {
 	last := fc.lastRequest(t)
 	if last.Query != "epoch=1735689600123456789&size=1000000" {
 		t.Errorf("query = %q; want the exact integers, no exponent or rounding", last.Query)
+	}
+}
+
+func TestGenericOpenSearchAPILowercaseMethod(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{
+		"/_cat/indices": `[{"index":"dev"}]`,
+	})
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":   "/_cat/indices",
+		"method": "get",
+	})
+	if isError {
+		t.Fatalf("tool error: %s", text)
+	}
+	if !strings.Contains(text, "OpenSearch API Response (GET /_cat/indices)") {
+		t.Errorf("text = %q; want the upper-cased method in the message", text)
+	}
+	if last := fc.lastRequest(t); last.Method != "GET" {
+		t.Errorf("method = %q; want GET (upper-cased)", last.Method)
 	}
 }
 

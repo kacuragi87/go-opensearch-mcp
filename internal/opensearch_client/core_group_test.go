@@ -45,6 +45,14 @@ func TestCoreWrappers(t *testing.T) {
 			want: `{"schema":[],"datarows":[["a"]]}`,
 		},
 		{
+			name: "PPLQueryRaw raw format", path: "/_plugins/_ppl", query: "format=raw", method: http.MethodPost,
+			body: `{"query":"source=dev | head 1"}`,
+			run: func(c *Client) ([]byte, error) {
+				return c.PPLQueryRaw(context.Background(), "source=dev | head 1", "raw")
+			},
+			want: `{"schema":[],"datarows":[["a"]]}`,
+		},
+		{
 			name: "GenericAPIRaw GET no body", path: "/_cat/indices", method: http.MethodGet,
 			run: func(c *Client) ([]byte, error) {
 				return c.GenericAPIRaw(context.Background(), http.MethodGet, "/_cat/indices", nil, nil, nil)

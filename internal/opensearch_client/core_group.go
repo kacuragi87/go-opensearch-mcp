@@ -47,10 +47,9 @@ func (r coreReq) GetRequest(method string) (*http.Request, error) {
 // "jdbc" — jdbc is the PPL default and Python's helper sends no param for it
 // (helper.py:1301-1304); csv/raw answer text, which the raw bytes carry.
 func (c *Client) PPLQueryRaw(ctx context.Context, query, format string) ([]byte, error) {
-	body, err := json.Marshal(map[string]any{"query": query})
-	if err != nil {
-		return nil, NewError(ErrValidation, 0, "encoding PPL query", err)
-	}
+	// A string value cannot fail to marshal; the error is dropped, not
+	// wrapped — an unreachable branch would read as an invented check.
+	body, _ := json.Marshal(map[string]any{"query": query})
 	req := coreReq{path: "/_plugins/_ppl", body: body}
 	if format != "jdbc" && format != "" {
 		req.query = url.Values{"format": []string{format}}
@@ -60,9 +59,9 @@ func (c *Client) PPLQueryRaw(ctx context.Context, query, format string) ([]byte,
 
 // GenericAPIRaw calls an arbitrary OpenSearch endpoint: the tool supplies the
 // method, path, query params, body and headers, and the wrapper sends them
-// verbatim through the same transport. A body is attached only for the methods
-// that carry one (POST/PUT/PATCH) — Python's generic tool drops it for GET,
-// DELETE and HEAD the same way.
+// through the same transport, except the body — it is attached only for the
+// methods that carry one (POST/PUT/PATCH), dropped for GET/DELETE/HEAD the
+// same way Python's generic tool does (generic_api_tool.py:138).
 func (c *Client) GenericAPIRaw(ctx context.Context, method, path string, query url.Values, body []byte, headers map[string]string) ([]byte, error) {
 	switch method {
 	case http.MethodPost, http.MethodPut, http.MethodPatch:

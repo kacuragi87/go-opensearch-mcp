@@ -15,9 +15,9 @@ features that the vanilla OpenSearch testcontainer does not have:
   model. ML Commons is an OpenSearch plugin for machine learning models; setting
   one up requires a model download, API keys, and inference resources.
 
-These tools are covered in integration tests (gated on `IT_OPENSEARCH_URL`)
-where developers can configure UBI and ML Commons manually against a cluster
-that has them.
+These tools have unit tests that verify their handler logic; e2e coverage is
+not possible without a cluster that has the plugins.
 
-The e2e suite covers 16 of the 19 search tools, plus all 8 indices tools and
-all 7 cluster tools.
+The e2e suite covers 16 of the 19 search tools, all 8 indices tools, all 7
+cluster tools, and both core tools (PPLQuery accepts the absent-plugin error
+form; GenericOpenSearchApi hits /_cluster/health).

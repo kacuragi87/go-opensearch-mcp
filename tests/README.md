@@ -14,15 +14,16 @@ Requires Docker. The test suite:
 2. Seeds the `dev` index with test data
 3. Builds the server from the repo's Dockerfile
 4. Runs a full MCP session over streamable HTTP
-5. Exercises all 34 tools through the MCP client
+5. Exercises all 36 tools through the MCP client
 
 ## Coverage
 
 - **Indices tools**: 8 tools (ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex)
 - **Cluster tools**: 7 tools (ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights)
 - **Search tools**: 14 CRUD operations + 4 search tools (SearchQuerySets, SearchSearchConfigurations, SearchJudgments, SearchExperiments)
+- **Core tools**: 2 tools (PPLQuery, GenericOpenSearchApi)
 
-Total: **32 tests** covering 29 of the 34 tools.
+Total: **32 tests** covering 31 of the 36 tools.
 
 ## Skipped tools
 

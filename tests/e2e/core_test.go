@@ -23,8 +23,8 @@ func (s *E2ESuite) TestPPLQueryTool() {
 	s.Require().NoError(err, "PPLQueryTool: CallTool error")
 	text := resultText(result)
 	if !result.IsError {
-		s.Require().True(len(text) > len("PPL query results:\n"),
-			"PPLQueryTool: text = %q; want the results prefix plus a body", text)
+		s.Require().True(strings.HasPrefix(text, "PPL query results:\n"),
+			"PPLQueryTool: text = %q; want the results prefix", text)
 		return
 	}
 	// The endpoint is absent on this stand: the error names the status.
