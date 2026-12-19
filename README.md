@@ -32,6 +32,21 @@ LogPatternAnalysisTool has no Go counterpart. DataDistributionTool and
 MetricChangeAnalysisTool are pure client-side analysis (no ML) and remain
 candidates for a future skills slice.
 
+### Memory tools are not implemented
+
+The Python reference's memory group
+(`MEMORY_TOOLS_REGISTRY` in `refs/opensearch-mcp-server-py/src/tools/memory_tools.py`)
+contains SaveMemoryTool, SearchMemoryTool and DeleteMemoryTool — persistent
+agent memory over an OpenSearch index.
+
+Implementation is deferred: the group requires AWS integration. The memory
+index is created through the AWS OpenSearch Service API with
+`semantic_enrichment` (an AWS-only feature; AOSS additionally needs a data
+access policy), and semantic search depends on it. The Go port has no AWS
+SDK, and the tools are gated behind `MEMORY_TOOLS_ENABLED` in the reference.
+A future slice needs `aws-sdk-go-v2` (or a sidecar) plus a decision on the
+semantic-enrichment dependency.
+
 ## Development
 
 ```bash
