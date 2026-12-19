@@ -12,7 +12,7 @@ import (
 // through coreReq/coreRaw like the core group — no new request type.
 
 // CreateAgenticMemorySessionRaw returns the raw body of
-// POST /_plugins/_ml/memory_containers/{id}/memories/sessions.
+// POST /_plugins/_ml/memory_containers/{container_id}/memories/sessions.
 func (c *Client) CreateAgenticMemorySessionRaw(ctx context.Context, containerID string, body []byte) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodPost, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories/sessions",
@@ -21,7 +21,7 @@ func (c *Client) CreateAgenticMemorySessionRaw(ctx context.Context, containerID 
 }
 
 // AddAgenticMemoriesRaw returns the raw body of
-// POST /_plugins/_ml/memory_containers/{id}/memories.
+// POST /_plugins/_ml/memory_containers/{container_id}/memories.
 func (c *Client) AddAgenticMemoriesRaw(ctx context.Context, containerID string, body []byte) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodPost, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories",
@@ -55,7 +55,7 @@ func (c *Client) DeleteAgenticMemoryByIDRaw(ctx context.Context, containerID, me
 }
 
 // DeleteAgenticMemoryByQueryRaw returns the raw body of
-// POST /_plugins/_ml/memory_containers/{id}/memories/{type}/_delete_by_query.
+// POST /_plugins/_ml/memory_containers/{container_id}/memories/{type}/_delete_by_query.
 func (c *Client) DeleteAgenticMemoryByQueryRaw(ctx context.Context, containerID, memoryType string, body []byte) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodPost, coreReq{
 		path: "/_plugins/_ml/memory_containers/" + url.PathEscape(containerID) + "/memories/" + url.PathEscape(memoryType) + "/_delete_by_query",
@@ -64,7 +64,7 @@ func (c *Client) DeleteAgenticMemoryByQueryRaw(ctx context.Context, containerID,
 }
 
 // SearchAgenticMemoryRaw returns the raw body of
-// GET /_plugins/_ml/memory_containers/{id}/memories/{type}/_search; the query
+// GET /_plugins/_ml/memory_containers/{container_id}/memories/{type}/_search; the query
 // body rides the GET, like the reference's transport.perform_request.
 func (c *Client) SearchAgenticMemoryRaw(ctx context.Context, containerID, memoryType string, body []byte) ([]byte, error) {
 	return c.coreRaw(ctx, http.MethodGet, coreReq{

@@ -120,3 +120,36 @@ var validUpdateMemoryTypes = map[string]bool{
 	"working":   true,
 	"long-term": true,
 }
+
+// messagesItems returns the item schema for a messages array, per the
+// reference's MessageItem (params.py): role optional, content required.
+// Shared by the AddMemories and Update tools.
+func messagesItems() map[string]any {
+	return map[string]any{
+		"type":     "object",
+		"required": []string{"content"},
+		"properties": map[string]any{
+			"role": map[string]any{
+				"type":        "string",
+				"description": "The role of the entity (e.g., 'user', 'assistant').",
+			},
+			"content": map[string]any{
+				"type":        "array",
+				"description": "A list of content items for this message.",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"text": map[string]any{
+							"type":        "string",
+							"description": "The text content of the message.",
+						},
+						"type": map[string]any{
+							"type":        "string",
+							"description": "The type of the content (e.g., 'text').",
+						},
+					},
+				},
+			},
+		},
+	}
+}

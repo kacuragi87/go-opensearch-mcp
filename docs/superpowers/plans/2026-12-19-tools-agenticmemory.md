@@ -148,7 +148,6 @@ Handler shape (all tools): nil-client guard (`"no cluster client"`) → `CheckVe
 - `payload_type` must be `conversational` or `data` (else error naming valid values).
 - conversational: `messages` required; `structured_data` prohibited.
 - data: `structured_data` required; `messages` prohibited.
-- at least one of messages/structured_data/binary_data present.
 Body: only present fields. Message: `"Memories added:\n" + body`.
 
 - [ ] **Step 1: Write the failing tests**

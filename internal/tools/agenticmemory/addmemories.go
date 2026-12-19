@@ -29,32 +29,7 @@ func toolAddAgenticMemories() mcp.Tool {
 		),
 		mcp.WithArray("messages",
 			mcp.Description("A list of messages for a conversational payload. Required when payload_type is 'conversational'."),
-			mcp.Items(map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"role": map[string]any{
-						"type":        "string",
-						"description": "The role of the entity (e.g., 'user', 'assistant').",
-					},
-					"content": map[string]any{
-						"type":        "array",
-						"description": "A list of content items for this message.",
-						"items": map[string]any{
-							"type": "object",
-							"properties": map[string]any{
-								"text": map[string]any{
-									"type":        "string",
-									"description": "The text content of the message.",
-								},
-								"type": map[string]any{
-									"type":        "string",
-									"description": "The type of the content (e.g., 'text').",
-								},
-							},
-						},
-					},
-				},
-			}),
+			mcp.Items(messagesItems()),
 		),
 		mcp.WithObject("structured_data",
 			mcp.Description("Structured data content for data memory. Required when payload_type is 'data'."),

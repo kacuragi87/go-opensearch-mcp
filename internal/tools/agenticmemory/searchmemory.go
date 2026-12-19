@@ -33,6 +33,9 @@ func toolSearchAgenticMemory() mcp.Tool {
 		),
 		mcp.WithArray("sort",
 			mcp.Description("Sort specification for the search results, e.g. [{\"created_time\": {\"order\": \"desc\"}}]."),
+			// The item schema advertises the object form only; the OpenSearch
+			// short form {"created_time": "desc"} passes the handler untouched
+			// but is not expressible in a clean anyOf via mcp.Items.
 			mcp.Items(map[string]any{
 				"type":        "object",
 				"description": "One sort clause: a field name mapped to its order object, e.g. {\"created_time\": {\"order\": \"desc\"}}.",
