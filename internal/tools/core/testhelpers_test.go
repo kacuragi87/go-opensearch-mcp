@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -39,6 +40,7 @@ type recordedRequest struct {
 	Method string
 	Path   string
 	Query  string
+	Body   string
 }
 
 // startCluster builds a fake cluster answering GET / with the given version
@@ -56,8 +58,9 @@ func startCluster(t *testing.T, version string, bodies map[string]string) *fakeC
 
 func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 	fc.mu.Lock()
-	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery})
-	body, ok := fc.bodies[r.URL.Path]
+	body, _ := io.ReadAll(r.Body)
+	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery, string(body)})
+	respBody, ok := fc.bodies[r.URL.Path]
 	fc.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/" {
@@ -68,7 +71,7 @@ func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	_, _ = w.Write([]byte(body))
+	_, _ = w.Write([]byte(respBody))
 }
 
 func (fc *fakeCluster) client(t *testing.T) *client.Client {

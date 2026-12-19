@@ -1,0 +1,179 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
+	mcp "github.com/mark3labs/mcp-go/mcp"
+)
+
+const ToolNameGenericOpenSearchAPI = "GenericOpenSearchApiTool"
+
+// toolGenericOpenSearchAPI builds the tool definition. The schema mirrors the
+// Python GenericOpenSearchApiArgs: path (string, required), method (string,
+// default "GET"), query_params (object), body (any), headers (object).
+func toolGenericOpenSearchAPI() mcp.Tool {
+	return mcp.NewTool(ToolNameGenericOpenSearchAPI,
+		mcp.WithDescription("A flexible tool for calling any OpenSearch API endpoint. Supports all HTTP methods with custom paths, query parameters, request bodies, and headers. Use this when you need to access OpenSearch APIs that don't have dedicated tools, or when you need more control over the request. Leverages your knowledge of OpenSearch API documentation to construct appropriate requests."),
+		mcp.WithString("path",
+			mcp.Description("The API endpoint path (e.g., \"/_search\", \"/_cat/indices\", \"/my_index/_doc/1\"). Should start with \"/\"."),
+			mcp.Required(),
+		),
+		mcp.WithString("method",
+			mcp.Description("HTTP method to use (GET, POST, PUT, DELETE, HEAD, PATCH)"),
+			mcp.DefaultString("GET"),
+		),
+		mcp.WithObject("query_params",
+			mcp.Description("Query parameters to include in the request URL as key-value pairs"),
+		),
+		mcp.WithAny("body",
+			mcp.Description("Request body for GET/POST/PUT requests. Can be a JSON object, string, or None"),
+		),
+		mcp.WithObject("headers",
+			mcp.Description("Additional HTTP headers to include in the request"),
+		),
+	)
+}
+
+// toolGenericOpenSearchAPIHandler ports Python's generic_opensearch_api_tool.
+// The write-method gate (allow_write) is deferred per the standing ruling —
+// every method registers and runs, like the other 35 tools.
+func toolGenericOpenSearchAPIHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	if c == nil {
+		return mcp.NewToolResultError("no cluster client"), nil
+	}
+
+	if err := c.CheckVersion(ctx, client.Version{Major: 1, Minor: 0, Patch: 0}); err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+
+	method := strings.ToUpper(tcr.GetString("method", "GET"))
+	switch method {
+	case "GET", "POST", "PUT", "DELETE", "HEAD", "PATCH":
+	default:
+		return mcp.NewToolResultError(fmt.Sprintf("Invalid HTTP method %q. Valid methods are: GET, POST, PUT, DELETE, HEAD, PATCH", method)), nil
+	}
+
+	path, err := tcr.RequireString("path")
+	if err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+	if !strings.HasPrefix(path, "/") {
+		return mcp.NewToolResultError("API path must start with \"/\""), nil
+	}
+
+	query, queryParams, err := queryParams(tcr)
+	if err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+	body, err := bodyBytes(tcr)
+	if err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+	headers, err := headersMap(tcr)
+	if err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+
+	resp, err := c.GenericAPIRaw(ctx, method, path, query, body, headers)
+	if err != nil {
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
+	}
+
+	message := fmt.Sprintf("OpenSearch API Response (%s %s)", method, path)
+	if len(query) > 0 {
+		message += " with query params: " + fmt.Sprint(queryParams)
+	}
+	return mcp.NewToolResultText(message + ":\n" + string(resp)), nil
+}
+
+// queryParams decodes query_params into url.Values plus the decoded map for
+// the message. Values are rendered with fmt.Sprint (Python's urlencode on the
+// dict), so numbers keep their literal form and booleans become true/false;
+// the message shows the map itself (Python f-string on the dict), not the
+// url.Values slice form.
+func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
+	args := tcr.GetArguments()
+	v, ok := args["query_params"]
+	if !ok || v == nil {
+		return nil, nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, nil, fmt.Errorf("query_params must be an object")
+	}
+	out := url.Values{}
+	for k, val := range m {
+		out[k] = []string{fmt.Sprint(val)}
+	}
+	return out, m, nil
+}
+
+// bodyBytes extracts body from the arguments. The raw envelope is preferred
+// (the querybody.go pattern): mcp-go decodes Arguments with plain
+// json.Unmarshal, so a map round-trip turns integers above 2^53 into float64;
+// GetRawArguments preserves the exact bytes. A string body is sent verbatim;
+// an object body is re-encoded byte-exactly.
+func bodyBytes(tcr mcp.CallToolRequest) ([]byte, error) {
+	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
+		var env map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &env); err != nil {
+			return nil, err
+		}
+		b, ok := env["body"]
+		if !ok || len(b) == 0 || string(b) == "null" {
+			return nil, nil
+		}
+		if len(b) > 0 && b[0] == '"' {
+			var s string
+			if err := json.Unmarshal(b, &s); err != nil {
+				return nil, err
+			}
+			return []byte(s), nil
+		}
+		return b, nil
+	}
+
+	args := tcr.GetArguments()
+	v, ok := args["body"]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	switch b := v.(type) {
+	case string:
+		return []byte(b), nil
+	default:
+		out, err := json.Marshal(b)
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+}
+
+// headersMap decodes headers into the map the wrapper sends.
+func headersMap(tcr mcp.CallToolRequest) (map[string]string, error) {
+	args := tcr.GetArguments()
+	v, ok := args["headers"]
+	if !ok || v == nil {
+		return nil, nil
+	}
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("headers must be an object")
+	}
+	out := make(map[string]string, len(m))
+	for k, val := range m {
+		s, ok := val.(string)
+		if !ok {
+			return nil, fmt.Errorf("header %q must be a string", k)
+		}
+		out[k] = s
+	}
+	return out, nil
+}

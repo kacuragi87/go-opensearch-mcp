@@ -17,4 +17,7 @@ func Register(s *mcpgo.MCPServer, c *client.Client) {
 	s.AddTool(toolPPLQuery(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return toolPPLQueryHandler(ctx, c, tcr)
 	})
+	s.AddTool(toolGenericOpenSearchAPI(), func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolGenericOpenSearchAPIHandler(ctx, c, tcr)
+	})
 }
