@@ -55,6 +55,15 @@ func TestValidateRejectsReservedCategoryOverride(t *testing.T) {
 	}
 }
 
+func TestValidateRejectsReservedAgenticMemoryCategory(t *testing.T) {
+	cfg := validConfig()
+	cfg.Tools.Categories = map[string]tools.Category{"agentic_memory": {Tools: []string{"X"}}}
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "reserved") {
+		t.Fatalf("want reserved-name error, got %v", err)
+	}
+}
+
 func TestValidateRejectsNonPositiveTimeout(t *testing.T) {
 	cfg := validConfig()
 	cfg.OpenSearch.Timeout = 0

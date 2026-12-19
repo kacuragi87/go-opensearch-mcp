@@ -37,6 +37,9 @@ func TestLoadFullFile(t *testing.T) {
 	if v := cfg.Tools.Indices.SearchIndex.MaxSizeLimit; v == nil || *v != 20 {
 		t.Errorf("indices.search_index.max_size_limit = %v; want 20", v)
 	}
+	if cfg.Tools.AgenticMemory.MemoryContainerID != "test-container" {
+		t.Errorf("agentic_memory.memory_container_id = %q; want \"test-container\"", cfg.Tools.AgenticMemory.MemoryContainerID)
+	}
 	if !cfg.OpenSearch.DiscoverNodes {
 		t.Error("discover_nodes should be true")
 	}

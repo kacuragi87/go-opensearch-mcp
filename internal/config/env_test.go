@@ -254,6 +254,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		"OPENSEARCH_SSL_VERIFY":           "false",
 		"OPENSEARCH_CA_CERT_PATH":         "/ca.crt",
 		"OPENSEARCH_TIMEOUT":              "11s",
+		"OPENSEARCH_MEMORY_CONTAINER_ID":  "abc",
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE": "true",
 		"OPENSEARCH_ENABLED_TOOLS":        indices.ToolNameListIndex,
 		"OPENSEARCH_DISABLED_TOOLS":       "DeleteIndexTool",
@@ -287,6 +288,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"ssl_verify", cfg.OpenSearch.SSLVerify, false},
 		{"ca_cert_path", cfg.OpenSearch.CACertPath, "/ca.crt"},
 		{"timeout", cfg.OpenSearch.Timeout, 11 * time.Second},
+		{"agentic_memory.memory_container_id", cfg.Tools.AgenticMemory.MemoryContainerID, "abc"},
 		{"allow_write", cfg.Tools.AllowWrite, true},
 		{"enabled_tools", cfg.Tools.EnabledTools, []string{indices.ToolNameListIndex}},
 		{"disabled_tools", cfg.Tools.DisabledTools, []string{"DeleteIndexTool"}},
@@ -342,6 +344,7 @@ func TestEnvBindingNamesAreExactlyTheSpecSet(t *testing.T) {
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", "OPENSEARCH_SSL_VERIFY",
 		"OPENSEARCH_TIMEOUT", "OPENSEARCH_TOOL_CATEGORIES", "OPENSEARCH_URL",
 		"OPENSEARCH_USERNAME", "OPENSEARCH_LOG_RESPONSE_BODY",
+		"OPENSEARCH_MEMORY_CONTAINER_ID",
 		"OPENSEARCH_AWS_ACCESS_KEY_ID", "OPENSEARCH_AWS_REGION",
 		"OPENSEARCH_AWS_SECRET_ACCESS_KEY", "OPENSEARCH_AWS_SESSION_TOKEN",
 		"OPENSEARCH_ALLOW_AMBIENT_AWS_FALLBACK", "OPENSEARCH_DYNAMIC_CONNECTION",
@@ -498,6 +501,30 @@ func TestApplyEnvRemovedMemoryPrefixFromRealEnvironment(t *testing.T) {
 	}
 	if !strings.Contains(warnings[0], "OPENSEARCH_MEMORY_BACKEND") {
 		t.Errorf("warning %q does not name the variable", warnings[0])
+	}
+}
+
+// TestApplyEnvMemoryContainerIDApplied pins the promotion of
+// OPENSEARCH_MEMORY_CONTAINER_ID from the removed family to a real applied key:
+// the value lands in cfg.Tools.AgenticMemory.MemoryContainerID and the family
+// rule must NOT warn for a bound key (Review Focus 6). The key is in both seams
+// — the lookup map (so the binding loop applies it) and the ambient environment
+// (so the prefix scan sees it) — which is what makes the zero-warning assertion
+// a real test of the skip rather than a trivial pass.
+func TestApplyEnvMemoryContainerIDApplied(t *testing.T) {
+	clearRemovedPrefixEnv(t)
+	t.Setenv("OPENSEARCH_MEMORY_CONTAINER_ID", "abc")
+
+	cfg := Defaults()
+	warnings := ApplyEnv(&cfg, lookupFrom(map[string]string{
+		"OPENSEARCH_MEMORY_CONTAINER_ID": "abc",
+	}))
+
+	if len(warnings) != 0 {
+		t.Fatalf("got %d warnings; want 0 (the key is bound): %v", len(warnings), warnings)
+	}
+	if cfg.Tools.AgenticMemory.MemoryContainerID != "abc" {
+		t.Errorf("memory_container_id = %q; want \"abc\"", cfg.Tools.AgenticMemory.MemoryContainerID)
 	}
 }
 

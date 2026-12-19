@@ -33,7 +33,9 @@ const envAllowWriteAlias = "OPENSEARCH_ALLOW_WRITE"
 
 // envRemovedPrefix covers the whole memory_* family from the Python config. It is
 // a prefix rule rather than one binding per key because the family is open-ended:
-// a future OPENSEARCH_MEMORY_BACKEND must warn without a code change here.
+// a future OPENSEARCH_MEMORY_BACKEND must warn without a code change here. The
+// rule stays for every key without an explicit binding — an applied key like
+// OPENSEARCH_MEMORY_CONTAINER_ID is skipped by the prefix scan.
 const envRemovedPrefix = "OPENSEARCH_MEMORY_"
 
 // envBinding is one env variable and how it lands in Config. The table of these
@@ -101,16 +103,15 @@ func ApplyEnv(cfg *Config, lookup func(string) (string, bool)) []string {
 // (ApplyEnvStrict) or one more warning (ApplyEnv).
 func applyAll(cfg *Config, lookup func(string) (string, bool), environ []string) ([]string, error) {
 	var warnings []string
-	warned := make(map[string]bool, 4)
+	bindings := envBindings()
 
-	for _, b := range envBindings() {
+	for _, b := range bindings {
 		key, raw, ok := b.value(lookup)
 		if !ok {
 			continue
 		}
 		if b.remove {
 			warnings = append(warnings, removedWarning(key))
-			warned[key] = true
 			continue
 		}
 		if err := b.apply(cfg, raw); err != nil {
@@ -118,6 +119,18 @@ func applyAll(cfg *Config, lookup func(string) (string, bool), environ []string)
 		}
 	}
 
+	// The prefix scan skips every bound key, not just ones already warned:
+	// OPENSEARCH_MEMORY_CONTAINER_ID is an applied key inside the family, so it
+	// must not produce a family warning while other OPENSEARCH_MEMORY_* still
+	// do. The set comes from the whole table, not from the loop above: a bound
+	// key present in environ but absent from lookup must still be skipped.
+	warned := make(map[string]bool, 4)
+	for _, b := range bindings {
+		warned[b.key] = true
+		if b.alias != "" {
+			warned[b.alias] = true
+		}
+	}
 	for _, key := range removedPrefixKeys(environ, warned) {
 		warnings = append(warnings, removedWarning(key))
 	}
@@ -156,6 +169,12 @@ func envBindings() []envBinding {
 			return nil
 		}},
 		{key: "OPENSEARCH_LOG_RESPONSE_BODY", apply: setBool(func(c *Config) *bool { return &c.OpenSearch.LogResponseBody })},
+		// Inside the removed OPENSEARCH_MEMORY_ family, but a real applied key:
+		// the family rule stays for every other name (see envRemovedPrefix).
+		{key: "OPENSEARCH_MEMORY_CONTAINER_ID", apply: func(c *Config, raw string) error {
+			c.Tools.AgenticMemory.MemoryContainerID = raw
+			return nil
+		}},
 		{key: envAllowWrite, alias: envAllowWriteAlias, apply: setBool(func(c *Config) *bool { return &c.Tools.AllowWrite })},
 		{key: "OPENSEARCH_ENABLED_TOOLS", apply: func(c *Config, raw string) error {
 			c.Tools.EnabledTools = splitList(raw)

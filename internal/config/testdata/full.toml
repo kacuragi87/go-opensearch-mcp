@@ -27,5 +27,8 @@ allow_write          = true
 [tools.categories.finops]
 tools = ["GetIndexStatsTool", "GetAllocationTool"]
 
+[tools.agentic_memory]
+memory_container_id = "test-container"
+
 [tools.indices.search_index]
 max_size_limit = 20
