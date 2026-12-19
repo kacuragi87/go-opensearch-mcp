@@ -2,6 +2,7 @@ package agenticmemory
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	mcp "github.com/mark3labs/mcp-go/mcp"
@@ -90,4 +91,39 @@ func memoryBody(tcr mcp.CallToolRequest, fields ...string) ([]byte, error) {
 func rawFieldOK(tcr mcp.CallToolRequest, name string) (bool, error) {
 	_, ok, err := rawField(tcr, name)
 	return ok, err
+}
+
+// rawFieldString reads a required string argument from the raw envelope,
+// returning a bare error naming the field when it is missing or null.
+func rawFieldString(tcr mcp.CallToolRequest, name, missingMsg string) (string, error) {
+	raw, ok, err := rawField(tcr, name)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", errors.New(missingMsg)
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return "", err
+	}
+	return s, nil
+}
+
+// validMemoryTypes is the shared memory-type validator: all four Python
+// MemoryType values (sessions, working, long-term, history). Used by Get and
+// Update (Task 4) and Delete/Search (Task 5).
+var validMemoryTypes = map[string]bool{
+	"sessions":  true,
+	"working":   true,
+	"long-term": true,
+	"history":   true,
+}
+
+// validUpdateMemoryTypes restricts Update to the three updatable types;
+// history is a read-only audit trail and is rejected there.
+var validUpdateMemoryTypes = map[string]bool{
+	"sessions":  true,
+	"working":   true,
+	"long-term": true,
 }
