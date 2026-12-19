@@ -120,11 +120,11 @@ func TestAddAgenticMemoriesToolValidation(t *testing.T) {
 			"memory_container_id": "c1",
 			"payload_type":        "nope",
 			"messages":            msgs,
-		}, "conversational"},
+		}, "payload_type \"nope\" is not valid: valid values are 'conversational' or 'data'"},
 		{"missing payload_type", map[string]any{
 			"memory_container_id": "c1",
 			"messages":            msgs,
-		}, "payload_type"},
+		}, "'payload_type' field is required: valid values are 'conversational' or 'data'"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

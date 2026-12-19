@@ -73,14 +73,14 @@ func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Co
 
 	payloadType, ok, err := rawField(tcr, "payload_type")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	if !ok {
 		return mcp.NewToolResultError("'payload_type' field is required: valid values are 'conversational' or 'data'"), nil
 	}
 	var pt string
 	if err := json.Unmarshal(payloadType, &pt); err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	switch pt {
 	case "conversational", "data":
@@ -90,15 +90,15 @@ func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Co
 
 	messagesOK, err := rawFieldOK(tcr, "messages")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	structuredDataOK, err := rawFieldOK(tcr, "structured_data")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 	binaryDataOK, err := rawFieldOK(tcr, "binary_data")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	switch pt {
@@ -117,18 +117,19 @@ func toolAddAgenticMemoriesHandler(ctx context.Context, c *client.Client, cfg Co
 			return mcp.NewToolResultError("'messages' should not be provided when payload_type is 'data'"), nil
 		}
 	}
+	// unreachable for a valid payload_type; kept for params.py parity
 	if !messagesOK && !structuredDataOK && !binaryDataOK {
 		return mcp.NewToolResultError("At least one content field (messages, structured_data, or binary_data) must be provided"), nil
 	}
 
 	body, err := memoryBody(tcr, "payload_type", "messages", "structured_data", "binary_data", "namespace", "metadata", "tags", "infer")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.AddAgenticMemoriesRaw(ctx, containerID, body)
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("adding memories", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	return mcp.NewToolResultText("Memories added:\n" + string(resp)), nil

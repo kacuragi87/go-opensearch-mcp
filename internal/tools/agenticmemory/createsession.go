@@ -2,7 +2,6 @@ package agenticmemory
 
 import (
 	"context"
-	"encoding/json"
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	format "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
@@ -56,50 +55,16 @@ func toolCreateAgenticMemorySessionHandler(ctx context.Context, c *client.Client
 
 	body, err := memoryBody(tcr, "session_id", "summary", "metadata", "namespace")
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("creating session", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	resp, err := c.CreateAgenticMemorySessionRaw(ctx, containerID, body)
 	if err != nil {
-		return mcp.NewToolResultError(format.ToolError("creating session", err)), nil
+		return mcp.NewToolResultError(format.ToolError("", err)), nil
 	}
 
 	// Raw bytes are the cluster's reply verbatim; Python's json.dumps
 	// separators=(',', ':') matches the compact wire JSON the fake cluster
 	// records.
 	return mcp.NewToolResultText("Session created:\n" + string(resp)), nil
-}
-
-// memoryBody assembles a JSON object from exactly the named fields present in
-// the call's raw envelope, byte-exactly per field (rawField keeps literal
-// bytes — no float round-trip). Absent or null fields are omitted (Python sends
-// only set fields). memory_container_id is the routing ID, never a body field.
-func memoryBody(tcr mcp.CallToolRequest, fields ...string) ([]byte, error) {
-	b := []byte{'{'}
-	sep := ""
-	for _, name := range fields {
-		raw, ok, err := rawField(tcr, name)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			continue
-		}
-		key, err := json.Marshal(name)
-		if err != nil {
-			return nil, err
-		}
-		b = append(b, sep...)
-		sep = ","
-		b = append(b, key...)
-		b = append(b, ':')
-		b = append(b, raw...)
-	}
-	return append(b, '}'), nil
-}
-
-// rawFieldOK reports whether the named field is present in the call.
-func rawFieldOK(tcr mcp.CallToolRequest, name string) (bool, error) {
-	_, ok, err := rawField(tcr, name)
-	return ok, err
 }

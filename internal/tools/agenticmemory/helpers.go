@@ -57,3 +57,37 @@ func rawField(tcr mcp.CallToolRequest, name string) (json.RawMessage, bool, erro
 	}
 	return nil, false, nil
 }
+
+// memoryBody assembles a JSON object from exactly the named fields present in
+// the call's raw envelope, byte-exactly per field (rawField keeps literal
+// bytes — no float round-trip). Absent or null fields are omitted (Python sends
+// only set fields). memory_container_id is the routing ID, never a body field.
+func memoryBody(tcr mcp.CallToolRequest, fields ...string) ([]byte, error) {
+	b := []byte{'{'}
+	sep := ""
+	for _, name := range fields {
+		raw, ok, err := rawField(tcr, name)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		key, err := json.Marshal(name)
+		if err != nil {
+			return nil, err
+		}
+		b = append(b, sep...)
+		sep = ","
+		b = append(b, key...)
+		b = append(b, ':')
+		b = append(b, raw...)
+	}
+	return append(b, '}'), nil
+}
+
+// rawFieldOK reports whether the named field is present in the call.
+func rawFieldOK(tcr mcp.CallToolRequest, name string) (bool, error) {
+	_, ok, err := rawField(tcr, name)
+	return ok, err
+}
