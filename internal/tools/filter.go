@@ -8,8 +8,11 @@ import (
 
 // BuiltinCategoryTools is the built-in category → tool-name map: the Go port of
 // Python's BUILTIN_CATEGORY_TOOLS, restricted to the tools this server has.
-// 'skills' and 'analytics' are empty because LogPatternAnalysisTool is not
-// ported. User-defined categories (Config.Categories) merge on top at
+// 'skills' is empty — none of Python's skills tools are ported (for example
+// LogPatternAnalysisTool). 'analytics' is empty because Python's analytics is
+// a superset (observability ∪ skills) that includes PPLQueryTool, while this
+// port stamps each tool with exactly one category, so PPLQueryTool cannot also
+// be analytics. User-defined categories (Config.Categories) merge on top at
 // resolution time. Exported so the external test package can verify coverage.
 var BuiltinCategoryTools = map[string][]string{
 	"core_tools": {
@@ -35,7 +38,7 @@ var BuiltinCategoryTools = map[string][]string{
 	},
 	"observability": {"PPLQueryTool"},
 	"skills":        {}, // LogPatternAnalysisTool not ported
-	"analytics":     {}, // = observability + skills; neither has ported tools
+	"analytics":     {}, // Python: observability + skills; one-category-per-tool stamping here keeps PPLQueryTool out
 }
 
 // ApplyFilters applies the tool-visibility policy to a spec list, in Python's

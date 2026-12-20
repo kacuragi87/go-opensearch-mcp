@@ -34,7 +34,7 @@ func TestLoadFullFile(t *testing.T) {
 	// The defaults seed a non-nil enabled_categories pointer, so a file that
 	// names the key must replace it, not extend it.
 	if cfg.Tools.EnabledCategories == nil ||
-		!equalSlices(*cfg.Tools.EnabledCategories, []string{"core_tools", "monitoring"}) {
+		!equalSlices(*cfg.Tools.EnabledCategories, []string{"core_tools", "observability"}) {
 		t.Errorf("enabled_categories = %v; want the file's value replacing the default",
 			cfg.Tools.EnabledCategories)
 	}

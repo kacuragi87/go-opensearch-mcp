@@ -16,7 +16,7 @@ ca_cert_path          = "/certs/ca.crt"
 timeout               = "45s"
 
 [tools]
-enabled_categories   = ["core_tools", "monitoring"]
+enabled_categories   = ["core_tools", "observability"]
 disabled_categories  = []
 enabled_tools        = []
 disabled_tools       = ["GetSegmentsTool"]

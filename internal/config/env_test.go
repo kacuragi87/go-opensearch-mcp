@@ -153,7 +153,7 @@ func TestApplyEnvRemovedKeysWarnOnce(t *testing.T) {
 		"OPENSEARCH_MODE":       "multi",
 		"OPENSEARCH_PROFILE":    "prod",
 		"OPENSEARCH_AWS_REGION": "us-east-1",
-		// Once a removed key ("write policy is global"); now the applied
+		// Was once a removed key ("write policy is global"); now the applied
 		// allow_write_categories binding. A migrated manifest must get its
 		// value applied, not a warning telling it to delete the line.
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES": "finops",

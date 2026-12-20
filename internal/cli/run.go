@@ -112,8 +112,10 @@ func Run(ctx context.Context, args []string) int {
 	//
 	// Tool count 43 is the registry catalog size (indices 8 + cluster 7 +
 	// search 19 + core 2 + agentic memory 7); the visibility policy filters
-	// what a deployment serves — the default core_tools set is 16. Category
-	// count stays 0: user-defined categories are not counted here.
+	// what a deployment serves — the default core_tools set is 16. The
+	// categories count is the user-defined categories this deployment
+	// configured; the built-in six are not deployment state, so they are
+	// never counted.
 	logging.ConfigLoaded(log, cfg.Server.Transport, 43, 0)
 
 	srv := mcpserver.New(mcpserver.Config{

@@ -48,9 +48,12 @@ func ToolCalled(log *slog.Logger, tool string, duration time.Duration, err error
 }
 
 // ConfigLoaded records the configuration the process settled on after precedence
-// was applied. The counts are the registry sizes rather than the filter lists:
-// "two tools are enabled" is the fact that decides whether the server is useful,
-// while the lists themselves are already in the config the operator wrote.
+// was applied. The tools count is the registry catalog size rather than the
+// filter lists: "two tools are enabled" is the fact that decides whether the
+// server is useful, while the lists themselves are already in the config the
+// operator wrote. The categories count is the user-defined categories the
+// deployment configured — built-in categories are not deployment state and
+// are never counted.
 func ConfigLoaded(log *slog.Logger, transport string, tools, categories int) {
 	log.LogAttrs(context.Background(), slog.LevelInfo, "configuration loaded", []slog.Attr{
 		slog.String("event_type", eventConfigLoaded),

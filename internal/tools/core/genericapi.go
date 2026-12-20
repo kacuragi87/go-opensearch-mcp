@@ -43,8 +43,9 @@ func toolGenericOpenSearchAPI() mcp.Tool {
 }
 
 // toolGenericOpenSearchAPIHandler ports Python's generic_opensearch_api_tool.
-// The write-method gate (allow_write) is deferred per the standing ruling —
-// every method registers and runs, like the other 35 tools.
+// The handler is unchanged and method-agnostic: the write-method gate
+// (allow_write) lives in the constructor wrapper (see NewGenericOpenSearchAPI
+// in constructors.go), so a blocked call never reaches this function.
 func toolGenericOpenSearchAPIHandler(ctx context.Context, c *client.Client, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	if c == nil {
 		return mcp.NewToolResultError("no cluster client"), nil
