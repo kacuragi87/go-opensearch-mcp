@@ -5,8 +5,12 @@ server that exposes OpenSearch as tools over the Model Context Protocol.
 
 ## Tool groups
 
-The server ships 43 tools in four populated categories. Every tool is stamped
-with its category in `_meta.category` at registration.
+The server ships 43 tools in five populated categories (`skills` is empty).
+Every tool is stamped with its category in `_meta.category` at registration.
+`analytics` is the observability ∪ skills superset, and a tool in several
+categories is stamped with the LAST one in resolution order (built-ins in
+Python order, then user categories alphabetically) — PPLQueryTool is stamped
+`analytics` while remaining a member of observability for filtering.
 
 | Group | Package | Category | Tools |
 |-------|---------|----------|-------|
@@ -21,10 +25,11 @@ Catalog total: **43 tools**. Default visible set: the `core_tools` category —
 **16 tools** (8 indices + 7 cluster + GenericOpenSearchApi).
 
 Built-in categories: `core_tools` (16), `search_relevance` (19),
-`agentic_memory` (7), `observability` (1: PPLQueryTool), plus `skills` and
-`analytics`, which are empty in this port (LogPatternAnalysisTool is not
-ported). Deployments can add user-defined categories with `[tools.categories]`
-or `OPENSEARCH_TOOL_CATEGORIES`; built-in names are reserved — startup rejects
+`agentic_memory` (7), `observability` (1: PPLQueryTool), `analytics` (1:
+PPLQueryTool — the observability ∪ skills superset), plus `skills`, which is
+empty in this port (LogPatternAnalysisTool is not ported). Deployments can
+add user-defined categories with `[tools.categories]` or
+`OPENSEARCH_TOOL_CATEGORIES`; built-in names are reserved — startup rejects
 a user category that shadows one.
 
 ## Tool filtering

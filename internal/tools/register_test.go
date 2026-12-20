@@ -97,7 +97,9 @@ func TestRegistryAllCategories(t *testing.T) {
 }
 
 // TestRegistryCategoryStamping pins Review Focus 2: every registered tool
-// carries its category in _meta — one sample tool per category.
+// carries its category in _meta — one sample tool per category. PPLQueryTool
+// is the last-wins case: a member of both observability and analytics, and
+// the analytics superset stamps it because it resolves last.
 func TestRegistryCategoryStamping(t *testing.T) {
 	s := mcpgo.NewMCPServer("test", "dev")
 	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil)
@@ -106,7 +108,7 @@ func TestRegistryCategoryStamping(t *testing.T) {
 		indices.ToolNameListIndex:                        "core_tools",
 		search.ToolNameGetQuerySet:                       "search_relevance",
 		agenticmemory.ToolNameCreateAgenticMemorySession: "agentic_memory",
-		core.ToolNamePPLQuery:                            "observability",
+		core.ToolNamePPLQuery:                            "analytics",
 	} {
 		st, ok := s.ListTools()[name]
 		if !ok {

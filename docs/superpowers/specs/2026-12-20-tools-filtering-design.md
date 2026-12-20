@@ -166,6 +166,8 @@ Unknown names in filters are logged and ignored (Python `validate_tools` behavio
 
 ### 4. Built-in categories
 
+*Amended 2026-12-21 by [2026-12-21-analytics-superset-design.md](2026-12-21-analytics-superset-design.md): analytics = observability ∪ skills (populated); last-wins stamping; ToolSpec.Category removed.*
+
 ```go
 var builtinCategories = map[string][]string{
     "core_tools": {
