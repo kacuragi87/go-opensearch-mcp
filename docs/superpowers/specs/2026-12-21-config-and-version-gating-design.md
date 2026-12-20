@@ -132,6 +132,15 @@ warn `could not determine OpenSearch version; version gating is skipped for this
 The probe lives in run.go, NOT in `mcpserver.New`: transport_test constructs `New` with a
 nil client — a probe inside `New` would break it; in run.go the nil-client path is never probed.
 
+**Timeout semantics (maintainer ruling 2026-12-21)**: the probe runs on Run's ctx with the
+client's configured request timeout (`opensearch.timeout`, default 30s) — full parity with
+Python, whose `get_tools` also blocks on its startup version probe. The earlier guarantee
+that startup never depends on the cluster answering (run.go:99-100: "New makes no request,
+so an unreachable cluster cannot fail or delay startup here") is deliberately retired by
+this ruling: against a black-hole cluster (firewall DROP, hung TLS) startup stalls until
+the timeout, then fails open. Connection-refused and DNS failures return immediately. No
+separate short probe deadline — one fewer magic number.
+
 ### C.2 Gate (`internal/tools`)
 
 - `ToolSpec` gains `MinVersion client.Version` (zero = no gate). `buildRegistry` lifts the
@@ -184,3 +193,7 @@ nil client — a probe inside `New` would break it; in run.go the nil-client pat
 - Operators with old scripts/flags: the flag package hard-fails on unknown flags
   (`--transport http` → usage error, exit 2). Inherent to the removal; no legacy-flag
   acceptance survives (unlike the removed-keys env warnings, which die with env.go).
+- Startup stall: against a black-hole cluster (firewall DROP, hung TLS) startup blocks up
+  to `opensearch.timeout` (default 30s) before failing open — the pre-existing "startup
+  never waits on the cluster" guarantee is retired by the maintainer's parity ruling
+  (C.1). Connection-refused/DNS failures return immediately; healthy clusters respond in ms.
