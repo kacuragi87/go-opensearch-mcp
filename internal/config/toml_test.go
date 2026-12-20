@@ -31,6 +31,13 @@ func TestLoadFullFile(t *testing.T) {
 	if !cfg.Tools.AllowWrite {
 		t.Error("allow_write should be true")
 	}
+	// The defaults seed a non-nil enabled_categories pointer, so a file that
+	// names the key must replace it, not extend it.
+	if cfg.Tools.EnabledCategories == nil ||
+		!equalSlices(*cfg.Tools.EnabledCategories, []string{"core_tools", "monitoring"}) {
+		t.Errorf("enabled_categories = %v; want the file's value replacing the default",
+			cfg.Tools.EnabledCategories)
+	}
 	if cfg.Tools.Categories["finops"].Tools[1] != indices.ToolNameGetAllocation {
 		t.Errorf("finops category = %+v", cfg.Tools.Categories["finops"])
 	}
@@ -104,11 +111,17 @@ func TestLoadEmptyPathGivesDefaults(t *testing.T) {
 	if cfg.OpenSearch.SSLVerify != true {
 		t.Error("ssl_verify should default to true")
 	}
-	if cfg.Tools.EnabledCategories != nil {
-		t.Error("enabled_categories must be nil (unset), not empty")
+	// The Python server defaults allow_write to true and reads an unset
+	// enabled_categories as core_tools, so the pointer must carry that default
+	// instead of nil.
+	if !cfg.Tools.AllowWrite {
+		t.Error("allow_write must default to true")
 	}
-	if cfg.Tools.AllowWrite {
-		t.Error("allow_write must default to false")
+	if cfg.Tools.EnabledCategories == nil {
+		t.Fatal("enabled_categories must default to a pointer naming core_tools")
+	}
+	if want := []string{"core_tools"}; !equalSlices(*cfg.Tools.EnabledCategories, want) {
+		t.Errorf("enabled_categories = %v; want %v", *cfg.Tools.EnabledCategories, want)
 	}
 }
 

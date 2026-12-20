@@ -64,6 +64,27 @@ func TestValidateRejectsReservedAgenticMemoryCategory(t *testing.T) {
 	}
 }
 
+// TestValidateReservedCategoriesTrackBuiltInNames pins the reserved set to the
+// tool registry's built-in categories: the Python server's names
+// (search_relevance, skills, analytics) are reserved, and monitoring — reserved
+// in the old list — is no longer a built-in name, so a user category with that
+// name must be accepted.
+func TestValidateReservedCategoriesTrackBuiltInNames(t *testing.T) {
+	for _, name := range []string{"search_relevance", "skills", "analytics", "observability"} {
+		cfg := validConfig()
+		cfg.Tools.Categories = map[string]tools.Category{name: {Tools: []string{"X"}}}
+		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Errorf("category %q passed validation; want a reserved-name error", name)
+		}
+	}
+
+	cfg := validConfig()
+	cfg.Tools.Categories = map[string]tools.Category{"monitoring": {Tools: []string{"X"}}}
+	if err := cfg.Validate(); err != nil {
+		t.Errorf("category \"monitoring\" rejected: %v; want it accepted (no longer a built-in name)", err)
+	}
+}
+
 func TestValidateRejectsNonPositiveTimeout(t *testing.T) {
 	cfg := validConfig()
 	cfg.OpenSearch.Timeout = 0

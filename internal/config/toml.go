@@ -24,7 +24,7 @@ func Defaults() Config {
 			SSLVerify: true,
 			Timeout:   30 * time.Second,
 		},
-		Tools: tools.Config{AllowWrite: false},
+		Tools: tools.Config{AllowWrite: true, EnabledCategories: &[]string{"core_tools"}},
 	}
 }
 

@@ -176,6 +176,10 @@ func envBindings() []envBinding {
 			return nil
 		}},
 		{key: envAllowWrite, alias: envAllowWriteAlias, apply: setBool(func(c *Config) *bool { return &c.Tools.AllowWrite })},
+		{key: "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", apply: func(c *Config, raw string) error {
+			c.Tools.AllowWriteCategories = splitList(raw)
+			return nil
+		}},
 		{key: "OPENSEARCH_ENABLED_TOOLS", apply: func(c *Config, raw string) error {
 			c.Tools.EnabledTools = splitList(raw)
 			return nil
@@ -264,10 +268,6 @@ func envBindings() []envBinding {
 		{key: "OPENSEARCH_HEADER_AUTH", remove: true},
 		{key: "OPENSEARCH_SSRF_GUARD", remove: true},
 		{key: "OPENSEARCH_ALLOW_AMBIENT_AWS_FALLBACK", remove: true},
-		// Python read this one; write policy is global in Go, so the per-category
-		// switch has nothing to configure. Silence here would leave a migrated
-		// manifest believing its write restrictions still apply.
-		{key: "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", remove: true},
 		// Metrics are served on the main listener (spec Decision 1); there is no
 		// separate listen address. An operator who sets this gets a warning, not
 		// a silent no-op that looks like a broken scrape target.

@@ -153,25 +153,34 @@ func TestApplyEnvRemovedKeysWarnOnce(t *testing.T) {
 		"OPENSEARCH_MODE":       "multi",
 		"OPENSEARCH_PROFILE":    "prod",
 		"OPENSEARCH_AWS_REGION": "us-east-1",
-		// Python read this one and the spec drops the feature, so a migrated
-		// manifest must be told rather than silently ignored.
+		// Once a removed key ("write policy is global"); now the applied
+		// allow_write_categories binding. A migrated manifest must get its
+		// value applied, not a warning telling it to delete the line.
 		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES": "finops",
 	}))
 
-	if len(warnings) != 4 {
-		t.Fatalf("got %d warnings; want 4: %v", len(warnings), warnings)
+	if len(warnings) != 3 {
+		t.Fatalf("got %d warnings; want 3: %v", len(warnings), warnings)
 	}
-	// The count alone would still pass if the new key produced a generic message,
-	// so pin that the warning names the setting the user has to delete.
-	var named bool
 	for _, w := range warnings {
 		if strings.Contains(w, "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES") {
+			t.Errorf("OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES is applied now; it must not warn: %v", warnings)
+		}
+	}
+	if want := []string{"finops"}; !equalSlices(cfg.Tools.AllowWriteCategories, want) {
+		t.Errorf("allow_write_categories = %v; want %v", cfg.Tools.AllowWriteCategories, want)
+	}
+	// The count alone would still pass if a warning lost the key's name, so pin
+	// that the remaining warnings name the setting the user has to delete.
+	var named bool
+	for _, w := range warnings {
+		if strings.Contains(w, "OPENSEARCH_MODE") {
 			named = true
 			break
 		}
 	}
 	if !named {
-		t.Errorf("no warning names OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES: %v", warnings)
+		t.Errorf("no warning names OPENSEARCH_MODE: %v", warnings)
 	}
 }
 
@@ -247,28 +256,29 @@ func TestApplyEnvMalformedToolCategoriesStillFails(t *testing.T) {
 // struct and swapping them breaks mTLS without failing any other test.
 func TestEnvBindingsTargetFields(t *testing.T) {
 	all := map[string]string{
-		"OPENSEARCH_URL":                  "https://a:9200,https://b:9200",
-		"OPENSEARCH_USERNAME":             "admin",
-		"OPENSEARCH_PASSWORD":             "s3cret",
-		"OPENSEARCH_NO_AUTH":              "true",
-		"OPENSEARCH_SSL_VERIFY":           "false",
-		"OPENSEARCH_CA_CERT_PATH":         "/ca.crt",
-		"OPENSEARCH_TIMEOUT":              "11s",
-		"OPENSEARCH_MEMORY_CONTAINER_ID":  "abc",
-		"OPENSEARCH_SETTINGS_ALLOW_WRITE": "true",
-		"OPENSEARCH_ENABLED_TOOLS":        indices.ToolNameListIndex,
-		"OPENSEARCH_DISABLED_TOOLS":       "DeleteIndexTool",
-		"OPENSEARCH_ENABLED_TOOLS_REGEX":  "^Get",
-		"OPENSEARCH_DISABLED_TOOLS_REGEX": "^Delete",
-		"OPENSEARCH_ENABLED_CATEGORIES":   "core_tools",
-		"OPENSEARCH_DISABLED_CATEGORIES":  "monitoring",
-		"OPENSEARCH_TOOL_CATEGORIES":      `{"finops":["GetAllocationTool"]}`,
-		"OPENSEARCH_DISCOVER_NODES":       "true",
-		"MCP_TRANSPORT":                   "http",
-		"MCP_HOST":                        "0.0.0.0",
-		"MCP_PORT":                        "1234",
-		"MCP_LOG_LEVEL":                   "warn",
-		"MCP_LOG_FORMAT":                  "json",
+		"OPENSEARCH_URL":                             "https://a:9200,https://b:9200",
+		"OPENSEARCH_USERNAME":                        "admin",
+		"OPENSEARCH_PASSWORD":                        "s3cret",
+		"OPENSEARCH_NO_AUTH":                         "true",
+		"OPENSEARCH_SSL_VERIFY":                      "false",
+		"OPENSEARCH_CA_CERT_PATH":                    "/ca.crt",
+		"OPENSEARCH_TIMEOUT":                         "11s",
+		"OPENSEARCH_MEMORY_CONTAINER_ID":             "abc",
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE":            "true",
+		"OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES": "finops, search_relevance",
+		"OPENSEARCH_ENABLED_TOOLS":                   indices.ToolNameListIndex,
+		"OPENSEARCH_DISABLED_TOOLS":                  "DeleteIndexTool",
+		"OPENSEARCH_ENABLED_TOOLS_REGEX":             "^Get",
+		"OPENSEARCH_DISABLED_TOOLS_REGEX":            "^Delete",
+		"OPENSEARCH_ENABLED_CATEGORIES":              "core_tools",
+		"OPENSEARCH_DISABLED_CATEGORIES":             "monitoring",
+		"OPENSEARCH_TOOL_CATEGORIES":                 `{"finops":["GetAllocationTool"]}`,
+		"OPENSEARCH_DISCOVER_NODES":                  "true",
+		"MCP_TRANSPORT":                              "http",
+		"MCP_HOST":                                   "0.0.0.0",
+		"MCP_PORT":                                   "1234",
+		"MCP_LOG_LEVEL":                              "warn",
+		"MCP_LOG_FORMAT":                             "json",
 	}
 
 	cfg := Defaults()
@@ -290,6 +300,7 @@ func TestEnvBindingsTargetFields(t *testing.T) {
 		{"timeout", cfg.OpenSearch.Timeout, 11 * time.Second},
 		{"agentic_memory.memory_container_id", cfg.Tools.AgenticMemory.MemoryContainerID, "abc"},
 		{"allow_write", cfg.Tools.AllowWrite, true},
+		{"allow_write_categories", cfg.Tools.AllowWriteCategories, []string{"finops", "search_relevance"}},
 		{"enabled_tools", cfg.Tools.EnabledTools, []string{indices.ToolNameListIndex}},
 		{"disabled_tools", cfg.Tools.DisabledTools, []string{"DeleteIndexTool"}},
 		{"enabled_tools_regex", cfg.Tools.EnabledToolsRegex, []string{"^Get"}},
