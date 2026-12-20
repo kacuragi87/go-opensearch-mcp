@@ -55,64 +55,71 @@ Mirror Python's `TOOL_REGISTRY` exactly: each tool has `http_methods`, `bypass_w
 
 ## Design
 
-### 1. ToolSpec type
+### 1. ToolSpec type (aggregator-owned)
+
+`ToolSpec` lives in the aggregator package (`internal/tools`), NOT in the domains. The aggregator imports the domains, so a domain returning a `tools.ToolSpec` would be an import cycle (tools → domain → tools). Domains therefore export plain constructors returning `(mcp.Tool, mcpgo.ToolHandlerFunc)`; the aggregator wraps each in a `ToolSpec` and attaches the name/category/write metadata.
 
 ```go
+// internal/tools/toolspec.go
 // ToolSpec is a tool declaration for the central registry.
 type ToolSpec struct {
-    Name        string           // Tool name (must match ToolName constant)
+    Name        string           // Tool name (matches the domain's ToolName constant)
     Category    string           // Built-in category name (e.g., "core_tools")
-    WriteOnly   bool             // True if tool has no GET method (write-only)
-    BypassWrite bool             // True if tool survives write filter even when WriteOnly
+    WriteOnly   bool             // True if the tool has no GET method (write-only)
+    BypassWrite bool             // True if the tool survives the write filter even when WriteOnly
     NewTool     func() (mcp.Tool, mcpgo.ToolHandlerFunc)
 }
 ```
 
-Each domain exports constructors:
+Each domain exports plain constructors returning `(mcp.Tool, mcpgo.ToolHandlerFunc)` — no dependency on the aggregator package:
 
 ```go
-// indices/register.go (replaces Register)
-func NewListIndex(c *client.Client, cfg Config) ToolSpec {
-    return ToolSpec{
-        Name:      ToolNameListIndex,
-        Category:  "core_tools",
-        WriteOnly: false,
-        NewTool:   func() (mcp.Tool, mcpgo.ToolHandlerFunc) { ... },
+// indices/listindex.go
+func NewListIndex(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+    tool := toolListIndex()
+    handler := func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+        return toolListIndexHandler(ctx, c, cfg, tcr)
     }
+    return tool, handler
 }
 ```
 
 ### 2. Central registry in register.go
 
+The aggregator owns the ToolSpec table, attaching name/category/write metadata to each domain constructor. This is the single source of truth for category membership and write classification.
+
 ```go
-// register.go
-func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config) {
-    specs := []ToolSpec{
-        // core_tools (16 tools)
-        indices.NewListIndex(c, cfg.Indices),
-        indices.NewIndexMapping(c, cfg.Indices),
-        // ... 14 more indices/cluster tools
-        core.NewGenericOpenSearchAPI(c),
-        
-        // search_relevance (19 tools)
-        search.NewGetQuerySet(c),
-        // ... 18 more search tools
-        
-        // agentic_memory (7 tools)
-        agenticmemory.NewCreateSession(c, cfg.AgenticMemory),
-        // ... 6 more agentic memory tools
-        
-        // observability (1 tool)
-        core.NewPPLQuery(c),
-    }
-    
-    filtered := applyFilters(specs, cfg)
+// internal/tools/register.go
+func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config, onWriteBlocked WriteBlockedCallback) {
+    specs := buildRegistry(c, cfg)
+    filtered := ApplyFilters(specs, cfg)
+
     for _, spec := range filtered {
         tool, handler := spec.NewTool()
         if spec.Category != "" {
-            tool.Meta = &mcp.Meta{AdditionalFields: map[string]any{"category": spec.Category}}
+            if tool.Meta == nil {
+                tool.Meta = &mcp.Meta{}
+            }
+            if tool.Meta.AdditionalFields == nil {
+                tool.Meta.AdditionalFields = make(map[string]any)
+            }
+            tool.Meta.AdditionalFields["category"] = spec.Category
         }
         s.AddTool(tool, handler)
+    }
+}
+
+func buildRegistry(c *client.Client, cfg Config) []ToolSpec {
+    return []ToolSpec{
+        // core_tools (16): indices 8 + cluster 7 + GenericApi 1
+        {Name: indices.ToolNameListIndex, Category: "core_tools", NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
+            return indices.NewListIndex(c, cfg.Indices)
+        }},
+        // ... one entry per tool; metadata (Category, WriteOnly, BypassWrite) on each ...
+        {Name: core.ToolNameGenericOpenSearchAPI, Category: "core_tools", NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
+            return core.NewGenericOpenSearchAPI(c, cfg.AllowWrite, onWriteBlocked)
+        }},
+        // search_relevance (19), agentic_memory (7), observability (1: PPLQuery)
     }
 }
 ```
@@ -195,29 +202,26 @@ func Default() Config {
 
 ### 6. Runtime write block in GenericOpenSearchApiTool
 
+The domain constructor returns `(mcp.Tool, mcpgo.ToolHandlerFunc)` and takes an `onWriteBlocked func(string)` callback (no metrics dependency in the domain — the aggregator wires the callback to the metrics set, keeping the package-owned-config rule):
+
 ```go
 // core/genericapi.go
-func NewGenericOpenSearchAPI(c *client.Client, allowWrite bool) ToolSpec {
-    return ToolSpec{
-        Name:      ToolNameGenericOpenSearchAPI,
-        Category:  "core_tools",
-        WriteOnly: false,
-        NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
-            tool := toolGenericOpenSearchAPI()
-            handler := func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-                // Check write method
-                method := strings.ToUpper(tcr.GetArguments()["method"].(string))
-                if !allowWrite && isWriteMethod(method) {
-                    // Tool error result (not bare error) — matches codebase convention
-                    // and Python is_error:True. Increments write_blocked_total metric.
-                    metrics.WriteBlockedTotal.Inc()
-                    return mcp.NewToolResultError(client.WriteBlocked(method).Error()), nil
-                }
-                return toolGenericOpenSearchAPIHandler(ctx, c, tcr)
+func NewGenericOpenSearchAPI(c *client.Client, allowWrite bool, onWriteBlocked func(string)) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+    tool := toolGenericOpenSearchAPI()
+    handler := func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+        method, _ := tcr.GetArguments()["method"].(string)
+        method = strings.ToUpper(method)
+        if !allowWrite && isWriteMethod(method) {
+            // Tool error result (not bare error) — matches codebase convention
+            // and Python is_error:True.
+            if onWriteBlocked != nil {
+                onWriteBlocked(method)
             }
-            return tool, handler
-        },
+            return mcp.NewToolResultError(client.WriteBlocked(method).Error()), nil
+        }
+        return toolGenericOpenSearchAPIHandler(ctx, c, tcr)
     }
+    return tool, handler
 }
 ```
 
@@ -225,7 +229,7 @@ func NewGenericOpenSearchAPI(c *client.Client, allowWrite bool) ToolSpec {
 
 **Rejection shape ruling**: Return `mcp.NewToolResultError(msg), nil` (tool error result), NOT `nil, err` (bare Go error). Rationale: all Go tool handlers in this repo return tool error results; mcp-go v1.5.0 treats `(nil, err)` as JSON-RPC INTERNAL_ERROR with `is_error="false"` in the call_tool_total hook — the opposite of Python's `is_error: True`. Tool error result matches codebase convention and Python parity.
 
-**Metric ruling**: Add `mcp_opensearch_write_blocked_total` Prometheus counter in `internal/metrics`. Increment at the rejection site (the handler that blocks the write). This fulfills the contract documented in `WriteBlocked`'s doc comment.
+**Metric ruling**: Add `mcp_opensearch_write_blocked_total{method}` counter. The domain does NOT reference metrics directly (package-owned-config rule). Instead `mcpserver.New` builds the callback `func(method string){ m.Count(fmt.Sprintf("mcp_opensearch_write_blocked_total{method=%q}", method)) }` and passes it through `tools.Register` → `buildRegistry` → `core.NewGenericOpenSearchAPI`. This fulfills the contract documented in `WriteBlocked`'s doc comment without global state.
 
 ### 7. Config changes
 
