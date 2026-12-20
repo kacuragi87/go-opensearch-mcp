@@ -3,6 +3,7 @@ package tools_test
 import (
 	"bytes"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -246,9 +247,11 @@ func TestInvalidRegexSkipped(t *testing.T) {
 	}
 }
 
-// TestCategoryMapsCoverAllTools pins the built-in category maps: 43 distinct
-// tools, each exactly once, every domain ToolName constant present, and the
-// per-category sizes from the brief.
+// TestCategoryMapsCoverAllTools pins the built-in category maps: every one of
+// the 43 domain ToolName constants appears in at least one built-in category
+// with a distinct total of 43, PPLQueryTool appears exactly twice (the
+// observability + analytics superset overlap) and every other tool exactly
+// once, and analytics is exactly observability ∪ skills.
 func TestCategoryMapsCoverAllTools(t *testing.T) {
 	counts := map[string]int{}
 	for _, names := range tools.BuiltinCategoryTools {
@@ -258,11 +261,6 @@ func TestCategoryMapsCoverAllTools(t *testing.T) {
 	}
 	if len(counts) != 43 {
 		t.Errorf("category maps hold %d distinct tools; want 43", len(counts))
-	}
-	for name, count := range counts {
-		if count != 1 {
-			t.Errorf("tool %s appears %d times across categories; want exactly once", name, count)
-		}
 	}
 
 	domainTools := []string{
@@ -295,18 +293,119 @@ func TestCategoryMapsCoverAllTools(t *testing.T) {
 		t.Fatalf("test lists %d domain tools; want 43", len(domainTools))
 	}
 	for _, name := range domainTools {
-		if counts[name] != 1 {
-			t.Errorf("domain tool %s appears %d times in category maps; want exactly once", name, counts[name])
+		want := 1
+		if name == core.ToolNamePPLQuery {
+			// PPLQueryTool is the one intentional overlap: observability plus
+			// the analytics superset that contains it.
+			want = 2
 		}
+		if counts[name] != want {
+			t.Errorf("domain tool %s appears %d times in category maps; want exactly %d", name, counts[name], want)
+		}
+	}
+
+	// Set identity: analytics == observability ∪ skills, compared as
+	// lowercased sets so the check is order-insensitive.
+	analytics := map[string]bool{}
+	for _, name := range tools.BuiltinCategoryTools["analytics"] {
+		analytics[strings.ToLower(name)] = true
+	}
+	union := map[string]bool{}
+	for _, category := range []string{"observability", "skills"} {
+		for _, name := range tools.BuiltinCategoryTools[category] {
+			union[strings.ToLower(name)] = true
+		}
+	}
+	if !maps.Equal(analytics, union) {
+		t.Errorf("analytics = %v; want observability ∪ skills = %v", analytics, union)
 	}
 
 	wantSizes := map[string]int{
 		"core_tools": 16, "search_relevance": 19, "agentic_memory": 7,
-		"observability": 1, "skills": 0, "analytics": 0,
+		"observability": 1, "skills": 0, "analytics": 1,
 	}
 	for category, want := range wantSizes {
 		if got := len(tools.BuiltinCategoryTools[category]); got != want {
 			t.Errorf("category %s holds %d tools; want %d", category, got, want)
+		}
+	}
+}
+
+// TestCategoryStampResolution pins the last-wins resolver: the LAST category
+// in resolution order (built-ins in builtinCategoryOrder, then user categories
+// sorted alphabetically) that contains the tool wins. Membership is
+// case-insensitive; an unknown tool resolves to "" (Python .get(dn, ”)).
+func TestCategoryStampResolution(t *testing.T) {
+	cases := []struct {
+		name string
+		tool string
+		cfg  tools.Config
+		want string
+	}{
+		{"PPLQueryTool is last-wins over observability", "PPLQueryTool", tools.Config{}, "analytics"},
+		{"ListIndexTool", "ListIndexTool", tools.Config{}, "core_tools"},
+		{"GetQuerySetTool", "GetQuerySetTool", tools.Config{}, "search_relevance"},
+		{"CreateAgenticMemorySessionTool", "CreateAgenticMemorySessionTool", tools.Config{}, "agentic_memory"},
+		{"GenericOpenSearchApiTool", "GenericOpenSearchApiTool", tools.Config{}, "core_tools"},
+		{
+			"user category re-stamps a built-in tool",
+			"GetAllocationTool",
+			tools.Config{Categories: map[string]tools.Category{"finops": {Tools: []string{"GetAllocationTool"}}}},
+			"finops",
+		},
+		{
+			"user categories resolve after built-ins",
+			"PPLQueryTool",
+			tools.Config{Categories: map[string]tools.Category{"misc": {Tools: []string{"PPLQueryTool"}}}},
+			"misc",
+		},
+		{
+			"user categories are sorted alphabetically, last wins",
+			"CatNodesTool",
+			tools.Config{Categories: map[string]tools.Category{
+				"zeta":  {Tools: []string{"CatNodesTool"}},
+				"alpha": {Tools: []string{"CatNodesTool"}},
+			}},
+			"zeta",
+		},
+		{
+			"membership is case-insensitive",
+			"CatNodesTool",
+			tools.Config{Categories: map[string]tools.Category{"misc": {Tools: []string{"catnodestool"}}}},
+			"misc",
+		},
+		{"unknown tool resolves to empty", "NonexistentTool", tools.Config{}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tools.CategoryStamp(tc.tool, tc.cfg); got != tc.want {
+				t.Errorf("CategoryStamp(%q) = %q; want %q", tc.tool, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCategoryStampDeterminism re-resolves stamps over freshly constructed
+// configs in a loop: Go randomises map iteration per range, so a resolver
+// that ranged cfg.Categories directly would flake here instead of passing
+// every run.
+func TestCategoryStampDeterminism(t *testing.T) {
+	want := map[string]string{
+		"PPLQueryTool":      "analytics",
+		"CatNodesTool":      "zeta",
+		"GetAllocationTool": "alpha",
+		"ListIndexTool":     "mid",
+	}
+	for i := 0; i < 5; i++ {
+		cfg := tools.Config{Categories: map[string]tools.Category{
+			"zeta":  {Tools: []string{"CatNodesTool"}},
+			"alpha": {Tools: []string{"CatNodesTool", "GetAllocationTool"}},
+			"mid":   {Tools: []string{"ListIndexTool"}},
+		}}
+		for name, wantStamp := range want {
+			if got := tools.CategoryStamp(name, cfg); got != wantStamp {
+				t.Fatalf("iteration %d: CategoryStamp(%q) = %q; want %q", i, name, got, wantStamp)
+			}
 		}
 	}
 }

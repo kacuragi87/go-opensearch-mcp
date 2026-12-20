@@ -3,16 +3,20 @@ package tools
 import (
 	"log/slog"
 	"regexp"
+	"sort"
 	"strings"
 )
+
+var builtinObservabilityTools = []string{"PPLQueryTool"}
+var builtinSkillsTools = []string{} // none of Python's skills tools ported
 
 // BuiltinCategoryTools is the built-in category → tool-name map: the Go port of
 // Python's BUILTIN_CATEGORY_TOOLS, restricted to the tools this server has.
 // 'skills' is empty — none of Python's skills tools are ported (for example
-// LogPatternAnalysisTool). 'analytics' is empty because Python's analytics is
-// a superset (observability ∪ skills) that includes PPLQueryTool, while this
-// port stamps each tool with exactly one category, so PPLQueryTool cannot also
-// be analytics. User-defined categories (Config.Categories) merge on top at
+// LogPatternAnalysisTool). Category membership may overlap: 'analytics' is the
+// observability ∪ skills superset, so PPLQueryTool belongs to both
+// observability and analytics; stamping resolves such overlaps last-wins via
+// CategoryStamp. User-defined categories (Config.Categories) merge on top at
 // resolution time. Exported so the external test package can verify coverage.
 var BuiltinCategoryTools = map[string][]string{
 	"core_tools": {
@@ -36,9 +40,53 @@ var BuiltinCategoryTools = map[string][]string{
 		"UpdateAgenticMemoryTool", "DeleteAgenticMemoryByIDTool", "DeleteAgenticMemoryByQueryTool",
 		"SearchAgenticMemoryTool",
 	},
-	"observability": {"PPLQueryTool"},
-	"skills":        {}, // LogPatternAnalysisTool not ported
-	"analytics":     {}, // Python: observability + skills; one-category-per-tool stamping here keeps PPLQueryTool out
+	"observability": builtinObservabilityTools,
+	"skills":        builtinSkillsTools,
+	"analytics":     append(append([]string{}, builtinObservabilityTools...), builtinSkillsTools...),
+}
+
+// builtinCategoryOrder is Python's BUILTIN_CATEGORY_TOOLS iteration order
+// minus memory (not ported). Stamping is last-wins over this order, then
+// user categories alphabetically — Go maps have no insertion order, and
+// Python's merged dict appends user categories after built-ins.
+var builtinCategoryOrder = []string{
+	"core_tools", "search_relevance", "agentic_memory", "observability", "skills", "analytics",
+}
+
+// CategoryStamp resolves the _meta.category for a tool name: the LAST
+// category whose membership contains it (Python's last-wins tool_to_category
+// comprehension). Built-in categories in builtinCategoryOrder, then user
+// categories sorted alphabetically. Membership is case-insensitive on tool
+// names, consistent with the filters. "" when no category contains the name.
+func CategoryStamp(name string, cfg Config) string {
+	stamp := ""
+	for _, category := range builtinCategoryOrder {
+		if containsToolName(BuiltinCategoryTools[category], name) {
+			stamp = category
+		}
+	}
+	userCategories := make([]string, 0, len(cfg.Categories))
+	for category := range cfg.Categories {
+		userCategories = append(userCategories, category)
+	}
+	sort.Strings(userCategories)
+	for _, category := range userCategories {
+		if containsToolName(cfg.Categories[category].Tools, name) {
+			stamp = category
+		}
+	}
+	return stamp
+}
+
+// containsToolName reports whether names contains tool, case-insensitively
+// (the filters match tool names case-insensitively; Python lowercases).
+func containsToolName(names []string, tool string) bool {
+	for _, name := range names {
+		if strings.EqualFold(name, tool) {
+			return true
+		}
+	}
+	return false
 }
 
 // ApplyFilters applies the tool-visibility policy to a spec list, in Python's
