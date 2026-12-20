@@ -23,7 +23,8 @@ heavier than it needs to be. This design:
 > **Superseded (2026-12-21):** the flag surface, precedence chain and
 > exit-code contract above, and the `loadConfig(fs, lookup)` seam below —
 > removed by `2026-12-21-config-and-version-gating-design.md` (config =
-> TOML + `--config`/`--version` only; no env layer).
+> TOML + `--config`/`--version` only; no env layer). The 0/1/2 exit-code
+> table itself is unchanged: only the env input died.
 
 ## Current state (the builder must know this)
 

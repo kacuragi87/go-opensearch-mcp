@@ -75,7 +75,8 @@ func (s *E2ESuite) SetupSuite() {
 	// the container after create, before start, and the Dockerfile has
 	// ENTRYPOINT and no CMD, so the WithCmd args reach the binary. The
 	// default policy serves only core_tools (16); the suite asserts the
-	// full 43-tool catalog, so enable all four populated categories.
+	// full 43-tool catalog, so enable all categories needed for it — the
+	// four listed suffice (analytics adds no new members).
 	configPath := filepath.Join(s.T().TempDir(), "mcp-config.toml")
 	configTOML := `[opensearch]
 url = ["http://opensearch:9200"]

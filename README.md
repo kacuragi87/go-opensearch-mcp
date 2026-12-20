@@ -40,8 +40,10 @@ automatic `-h`/`--help`:
 
 - `--config <path>` — the TOML configuration file.
 - `--version` — print `mcp-opensearch <version> (<go version>)` and exit 0.
-  It wins over everything: the version prints even when `--config` names a
-  missing or malformed file, without loading or validating the config.
+  It wins over the config: the version prints and exits 0 even when
+  `--config` is present, missing or malformed, without loading or
+  validating the config. (`-h`/`--help` still outranks it — the flag
+  package answers help during parsing, before the short-circuit.)
 - `-h`/`--help` — print the usage text and exit 0.
 
 Exit codes: 0 for a normal run or signal shutdown, 1 for a runtime failure,
