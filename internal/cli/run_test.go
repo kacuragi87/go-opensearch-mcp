@@ -449,10 +449,14 @@ func TestClientConstructionFailure(t *testing.T) {
 
 // TestStdioServesToolsList is the stronger form the spec asks for: the child
 // gets the real os.Stdin/os.Stdout the production code uses, and the assertion
-// is on the real JSON-RPC frame.
+// is on the real JSON-RPC frame. The default policy serves only core_tools
+// (16), so the env enables all four populated categories to pin the full
+// 43-tool catalog.
 func TestStdioServesToolsList(t *testing.T) {
-	code, out, _ := runChild(t, map[string]string{"OPENSEARCH_URL": closedPortURL(t)},
-		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	code, out, _ := runChild(t, map[string]string{
+		"OPENSEARCH_URL":                closedPortURL(t),
+		"OPENSEARCH_ENABLED_CATEGORIES": "core_tools,search_relevance,agentic_memory,observability",
+	}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
 	if code != 0 {
 		t.Fatalf("exit code = %d; want 0", code)
 	}
@@ -478,7 +482,7 @@ func TestStdioServesToolsList(t *testing.T) {
 		t.Fatalf("frame is not a tools/list result: %s", lines[0])
 	}
 	if len(*result.Tools) != 43 {
-		t.Errorf("tools/list returned %d tools; want 43 (indices + cluster + search + core + agentic memory groups)", len(*result.Tools))
+		t.Errorf("tools/list returned %d tools; want 43 (all four enabled categories: core_tools + search_relevance + agentic_memory + observability)", len(*result.Tools))
 	}
 }
 

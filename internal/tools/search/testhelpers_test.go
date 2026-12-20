@@ -9,7 +9,6 @@ import (
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
-	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
 // opensearchConfigFor builds a client config pointing at url with verification
@@ -94,33 +93,4 @@ func textOf(t *testing.T, res *mcp.CallToolResult) (string, bool) {
 		t.Fatalf("content[0] is %T; want TextContent", res.Content[0])
 	}
 	return tc.Text, res.IsError
-}
-
-// TestSearchRegister asserts that Register adds all 19 search tools to the server.
-func TestSearchRegister(t *testing.T) {
-	fc := startCluster(t, "3.10.1", map[string]string{})
-	c := fc.client(t)
-
-	s := mcpgo.NewMCPServer("test", "dev")
-	Register(s, c)
-
-	tools := s.ListTools()
-	if len(tools) != 19 {
-		t.Errorf("registered %d tools; want 19", len(tools))
-	}
-
-	// Verify all 19 tool names are present.
-	expected := []string{
-		"GetQuerySetTool", "CreateQuerySetTool", "SampleQuerySetTool", "DeleteQuerySetTool",
-		"GetExperimentTool", "CreateExperimentTool", "DeleteExperimentTool",
-		"GetJudgmentListTool", "CreateJudgmentListTool", "CreateUBIJudgmentListTool",
-		"CreateLLMJudgmentListTool", "DeleteJudgmentListTool",
-		"CreateSearchConfigurationTool", "GetSearchConfigurationTool", "DeleteSearchConfigurationTool",
-		"SearchQuerySetsTool", "SearchSearchConfigurationsTool", "SearchJudgmentsTool", "SearchExperimentsTool",
-	}
-	for _, name := range expected {
-		if _, ok := tools[name]; !ok {
-			t.Errorf("tool %s not registered", name)
-		}
-	}
 }

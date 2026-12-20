@@ -11,9 +11,9 @@ import (
 	"log/slog"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
-	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/mcpserver/hooks"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/metrics"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
@@ -74,7 +74,13 @@ func New(cfg Config, log *slog.Logger, client *client.Client) *Server {
 		// /metrics by the HTTP transport.
 		mcpgo.WithHooks(hooks.New(m, log)),
 	)
-	tools.Register(s, client, cfg.Tools)
+	// The GenericApi runtime write gate calls this for every blocked write
+	// method; the gate only ever passes POST/PUT/DELETE/PATCH, a closed set,
+	// so the label value needs no sanitisation.
+	onWriteBlocked := func(method string) {
+		m.Count(fmt.Sprintf(`mcp_opensearch_write_blocked_total{method="%s"}`, method))
+	}
+	tools.Register(s, client, cfg.Tools, onWriteBlocked)
 	return &Server{cfg: cfg, log: log, mcp: s, health: &Health{}, metrics: m}
 }
 

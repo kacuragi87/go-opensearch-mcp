@@ -13,7 +13,6 @@ import (
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	mcp "github.com/mark3labs/mcp-go/mcp"
-	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
 // wantListIndexFallbackNote is the Python list_indices_tool fallback_note,
@@ -438,26 +437,6 @@ func countOccurrences(s, sub string) int {
 
 func indexOf(s, sub string) int {
 	return strings.Index(s, sub)
-}
-
-// TestRegisterAddsListIndexTool pins Register's call site: the exported entry
-// mcpserver.New uses must wire the indices group into the server. This is
-// the only test that proves the registration happens at all — the spec's
-// "one call site" contract.
-func TestRegisterAddsListIndexTool(t *testing.T) {
-	fc := startCluster(t, http.StatusOK, catJSON("alpha"), "")
-	s := mcpgo.NewMCPServer("test", "dev")
-	Register(s, fc.client(t), Config{})
-
-	tools := s.ListTools()
-	if len(tools) != 8 {
-		t.Fatalf("registered %d tools; want 8 (indices group)", len(tools))
-	}
-	for _, name := range []string{ToolNameListIndex, ToolNameIndexMapping, ToolNameGetIndexInfo, ToolNameGetIndexStats, ToolNameGetShards, ToolNameGetSegments, ToolNameGetAllocation, ToolNameSearchIndex} {
-		if _, ok := tools[name]; !ok {
-			t.Errorf("registered tools = %v; want %s", tools, name)
-		}
-	}
 }
 
 // callShards invokes the GetShardsTool handler.

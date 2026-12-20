@@ -11,13 +11,177 @@ import (
 
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/agenticmemory"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/core"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/search"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 	mcpgo "github.com/mark3labs/mcp-go/server"
 )
 
+// allCategories is the full catalog: every populated built-in category. Tests
+// share the slice — nothing in the filter pipeline mutates it.
+var allCategories = []string{"core_tools", "search_relevance", "agentic_memory", "observability"}
+
+// The write-only tool names per domain (Python http_methods classification):
+// the write filter drops exactly these under AllowWrite:false.
+var (
+	searchWrites = []string{
+		search.ToolNameCreateQuerySet, search.ToolNameSampleQuerySet, search.ToolNameDeleteQuerySet,
+		search.ToolNameCreateExperiment, search.ToolNameDeleteExperiment,
+		search.ToolNameCreateJudgmentList, search.ToolNameCreateUBIJudgmentList,
+		search.ToolNameCreateLLMJudgmentList, search.ToolNameDeleteJudgmentList,
+		search.ToolNameCreateSearchConfiguration, search.ToolNameDeleteSearchConfiguration,
+	}
+	agenticWrites = []string{
+		agenticmemory.ToolNameCreateAgenticMemorySession, agenticmemory.ToolNameAddAgenticMemories,
+		agenticmemory.ToolNameUpdateAgenticMemory,
+		agenticmemory.ToolNameDeleteAgenticMemoryByID, agenticmemory.ToolNameDeleteAgenticMemoryByQuery,
+	}
+)
+
+// newTestClient builds a client against a stub cluster. Registry tests never
+// invoke a handler — registration only builds tool definitions — so the stub
+// only has to exist for client.New to have something to point at.
+func newTestClient(t *testing.T) *client.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
+// TestRegistryDefaultFilter pins Review Focus 4: an explicit
+// {AllowWrite:true, EnabledCategories:[core_tools]} config — what the default
+// deployment resolves to — registers exactly the 16 core_tools. The length
+// check plus every member being present proves none of the others leaked in.
+func TestRegistryDefaultFilter(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	cats := []string{"core_tools"}
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &cats}, nil)
+
+	listed := s.ListTools()
+	if len(listed) != 16 {
+		t.Fatalf("registered %d tools; want 16 (core_tools default set)", len(listed))
+	}
+	for _, name := range tools.BuiltinCategoryTools["core_tools"] {
+		if _, ok := listed[name]; !ok {
+			t.Errorf("core_tools member %s not registered", name)
+		}
+	}
+}
+
+// TestRegistryAllCategories registers the full catalog: all four populated
+// categories yield all 43 tools.
+func TestRegistryAllCategories(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil)
+
+	listed := s.ListTools()
+	if len(listed) != 43 {
+		t.Fatalf("registered %d tools; want 43 (full catalog)", len(listed))
+	}
+	for _, names := range tools.BuiltinCategoryTools {
+		for _, name := range names {
+			if _, ok := listed[name]; !ok {
+				t.Errorf("category member %s not registered", name)
+			}
+		}
+	}
+}
+
+// TestRegistryCategoryStamping pins Review Focus 2: every registered tool
+// carries its category in _meta — one sample tool per category.
+func TestRegistryCategoryStamping(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil)
+
+	for name, want := range map[string]string{
+		indices.ToolNameListIndex:                        "core_tools",
+		search.ToolNameGetQuerySet:                       "search_relevance",
+		agenticmemory.ToolNameCreateAgenticMemorySession: "agentic_memory",
+		core.ToolNamePPLQuery:                            "observability",
+	} {
+		st, ok := s.ListTools()[name]
+		if !ok {
+			t.Errorf("%s not registered", name)
+			continue
+		}
+		if st.Tool.Meta == nil || st.Tool.Meta.AdditionalFields == nil {
+			t.Errorf("%s has no _meta; want a category stamp", name)
+			continue
+		}
+		if got := st.Tool.Meta.AdditionalFields["category"]; got != want {
+			t.Errorf("%s _meta.category = %v; want %q", name, got, want)
+		}
+	}
+}
+
+// TestRegistryWriteFilter pins the write filter against the real registry:
+// AllowWrite:false drops exactly the 16 write-only tools (11 search + 5
+// agentic memory). PPLQuery survives via bypass_write; GenericApi is not
+// write-only — its gate is runtime, in the handler.
+func TestRegistryWriteFilter(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: false, EnabledCategories: &allCategories}, nil)
+
+	listed := s.ListTools()
+	if len(listed) != 27 {
+		t.Errorf("registered %d tools; want 27 (43 catalog - 16 write-only)", len(listed))
+	}
+	for _, names := range [][]string{searchWrites, agenticWrites} {
+		for _, name := range names {
+			if _, ok := listed[name]; ok {
+				t.Errorf("write-only %s registered under AllowWrite:false", name)
+			}
+		}
+	}
+	for _, name := range []string{core.ToolNamePPLQuery, core.ToolNameGenericOpenSearchAPI} {
+		if _, ok := listed[name]; !ok {
+			t.Errorf("%s not registered (PPLQuery bypasses the write filter; GenericApi is a read)", name)
+		}
+	}
+}
+
+// TestRegistryAllowWriteCategoriesExempt pins allow_write_categories against
+// the real registry: with search_relevance exempted under AllowWrite:false the
+// 11 search write tools come back; the agentic-memory writes stay dropped.
+func TestRegistryAllowWriteCategoriesExempt(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	cfg := tools.Config{
+		AllowWrite:           false,
+		AllowWriteCategories: []string{"search_relevance"},
+		EnabledCategories:    &allCategories,
+	}
+	tools.Register(s, newTestClient(t), cfg, nil)
+
+	listed := s.ListTools()
+	if len(listed) != 38 {
+		t.Errorf("registered %d tools; want 38 (43 catalog - 5 non-exempt agentic writes)", len(listed))
+	}
+	for _, name := range searchWrites {
+		if _, ok := listed[name]; !ok {
+			t.Errorf("exempt-category write tool %s not registered", name)
+		}
+	}
+	for _, name := range agenticWrites {
+		if _, ok := listed[name]; ok {
+			t.Errorf("write-only %s registered despite AllowWrite:false", name)
+		}
+	}
+}
+
 // TestSearchIndexMaxSizeLimitOverride pins the config chain: an override on
 // SearchIndexTool.MaxSizeLimit clamps the request size below the default 100.
+// The zero-value-ish config exercises the filter's unset paths: nil
+// EnabledCategories means no enabled filter, and SearchIndex is a read, so it
+// survives even with AllowWrite false.
 func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 	var searchBody string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +213,7 @@ func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 	}
 
 	s := mcpgo.NewMCPServer("test", "dev")
-	tools.Register(s, c, cfg)
+	tools.Register(s, c, cfg, nil)
 
 	tcr := mcp.CallToolRequest{}
 	tcr.Params.Name = indices.ToolNameSearchIndex

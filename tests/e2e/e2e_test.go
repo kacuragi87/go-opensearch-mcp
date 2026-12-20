@@ -79,6 +79,10 @@ func (s *E2ESuite) SetupSuite() {
 			"MCP_TRANSPORT":  "http",
 			"MCP_HOST":       "0.0.0.0",
 			"MCP_PORT":       "9200",
+			// The default policy serves only core_tools (16); the suite
+			// asserts the full 43-tool catalog, so enable all four
+			// populated categories.
+			"OPENSEARCH_ENABLED_CATEGORIES": "core_tools,search_relevance,agentic_memory,observability",
 		}),
 		testcontainers.WithExposedPorts("9200"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/health/liveness").WithPort("9200").WithStartupTimeout(120*time.Second)),
@@ -116,7 +120,8 @@ func (s *E2ESuite) TearDownSuite() {
 	}
 }
 
-// TestListTools asserts the server lists all 43 tools (indices + cluster + search + core + agentic memory groups).
+// TestListTools asserts the server lists all 43 tools (the full catalog: the
+// suite enables all four populated categories in SetupSuite).
 func (s *E2ESuite) TestListTools() {
 	toolsResult, err := s.client.ListTools(s.ctx, mcp.ListToolsRequest{})
 	s.Require().NoError(err, "list tools")

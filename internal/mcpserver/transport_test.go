@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/logging"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 
 func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
@@ -22,7 +23,15 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 
-	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr)}
+	// The default policy serves only core_tools (16); enabling all four
+	// populated categories pins the full 43-tool catalog.
+	categories := []string{"core_tools", "search_relevance", "agentic_memory", "observability"}
+	cfg := Config{
+		Transport: "http",
+		Host:      "127.0.0.1",
+		Port:      portOf(t, addr),
+		Tools:     tools.Config{AllowWrite: true, EnabledCategories: &categories},
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	// Registered before the goroutine starts: if any Fatal below fires, the test
@@ -104,7 +113,7 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 		t.Fatal("tools/list result has no tools field")
 	}
 	if len(*tools.Result.Tools) != 43 {
-		t.Errorf("tools/list returned %d tools; want 43 (indices + cluster + search + core + agentic memory groups)", len(*tools.Result.Tools))
+		t.Errorf("tools/list returned %d tools; want 43 (all four enabled categories: core_tools + search_relevance + agentic_memory + observability)", len(*tools.Result.Tools))
 	}
 
 	// Close this side's idle connections before asking the server to stop. A

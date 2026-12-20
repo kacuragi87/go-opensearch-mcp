@@ -110,9 +110,10 @@ func Run(ctx context.Context, args []string) int {
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel, so any startup banner here would be protocol corruption.
 	//
-	// Tool count 43: indices 8 + cluster 7 + search 19 + core 2 + agentic
-	// memory 7. Keep in sync with the mcpserver/tools.Register list. Category
-	// count 0 until the policy slice.
+	// Tool count 43 is the registry catalog size (indices 8 + cluster 7 +
+	// search 19 + core 2 + agentic memory 7); the visibility policy filters
+	// what a deployment serves — the default core_tools set is 16. Category
+	// count stays 0: user-defined categories are not counted here.
 	logging.ConfigLoaded(log, cfg.Server.Transport, 43, 0)
 
 	srv := mcpserver.New(mcpserver.Config{
