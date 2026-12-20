@@ -265,28 +265,18 @@ Remove `monitoring` (not in Python).
 
 ### 8. Metrics
 
-Add `mcp_opensearch_write_blocked_total` Prometheus counter in `internal/metrics`:
+Add the `mcp_opensearch_write_blocked_total{method}` counter. The codebase's metric contract is `internal/metrics.Metrics.Count(name)` with Prometheus label strings built via `fmt.Sprintf` (VictoriaMetrics set, not promauto) — the counter follows that style, matching the existing counters in `internal/mcpserver/hooks/metrics/metrics.go`.
 
-```go
-// internal/metrics/metrics.go
-var writeBlockedTotal = promauto.NewCounterVec(
-    prometheus.CounterOpts{
-        Name: "mcp_opensearch_write_blocked_total",
-        Help: "Number of write operations blocked due to allow_write=false",
-    },
-    []string{"method"},
-)
-```
-
-Increment at the rejection site in GenericOpenSearchApiTool handler (see §6). Label by HTTP method (POST, PUT, DELETE, PATCH).
+The counter is fed by the **server callback**, not by the hooks package and not by a package-level var in the domains (package-owned-config rule): `mcpserver.New` builds `onWriteBlocked := func(method string) { m.Count(`mcp_opensearch_write_blocked_total{method="%s"}`) }` and passes it through `tools.Register` → `buildRegistry` → `core.NewGenericOpenSearchAPI`. The gate (see §6) calls it with the upper-cased method from the closed set {POST, PUT, DELETE, PATCH}, so no label sanitisation is needed.
 
 This fulfills the contract documented in `WriteBlocked`'s doc comment: "incremented by the handler at the rejection site".
 
-### 8. Test strategy
+### 9. Test strategy
 
 - **Unit tests**: Test `applyFilters` with various configs (write filter, enabled filter, disabled filter, combinations).
 - **Integration tests**: Existing e2e tests configure `EnabledCategories` to include all categories, then verify all 43 tools are visible.
 - **Write policy tests**: Configure `AllowWrite=false`, verify write-only tools are removed, GenericApi blocks write methods.
+- **Metric contract tests**: counter exposition (hooks/metrics) + end-to-end wiring (real server, tools/call with a blocked POST, /metrics shows the counter).
 
 ## What's left to the builder
 
