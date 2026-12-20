@@ -30,9 +30,12 @@ runtime version drift is NOT detected — pre-existing documented design, unchan
 1. Config = defaults → TOML file (`--config`) → `Validate`. Zero env reads anywhere in
    the module (verified today: `os.Getenv`/`os.Environ` occur only inside
    `internal/config` — none outside).
-2. CLI flag set = `--config` only. The flag package's automatic `-h/--help` remains (it
-   is not a config flag). Removed per the one-flag ruling: `--version`, `--transport`,
-   `--host`, `--port`, `--log-level`, `--debug`, and the legacy hidden `--mode`/`--profile`.
+2. CLI flag set = `--config` + `--version` — `--version` RESTORED by maintainer ruling
+   2026-12-21 (behavior unchanged: prints `mcp-opensearch <version> (<go version>)` and
+   exits 0 — run.go:54-57). The flag package's automatic `-h/--help` remains (it is not a
+   config flag). Removed per the removal ruling: `--transport`, `--host`, `--port`,
+   `--log-level`, `--debug`. Legacy hidden `--mode`/`--profile`: PENDING maintainer
+   ruling — see Open question.
 3. Test harnesses (cli child-process tests, e2e server container) configure the server via
    a TOML file, not env/flags.
 4. Startup version probe (fail-open) feeds a registration-time gate; per-call
@@ -60,8 +63,14 @@ runtime version drift is NOT detected — pre-existing documented design, unchan
 Current: `Defaults → config.Load(path) → config.ApplyEnvStrict → applyFlags(changed)`.
 New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
 
-- `registerFlags` keeps only `fs.String("config", "", "path to the TOML configuration file")`.
-- Delete `changedFlags`, `applyFlags`, the env pass, and warning plumbing.
+- `registerFlags` keeps `--config` and `--version` (restored per ruling; behavior
+  unchanged — the `changed["version"]` print-and-exit-0 path in Run stays, and it must
+  keep short-circuiting BEFORE loadConfig/Validate so bare `mcp-opensearch --version`
+  works with no config file, as today).
+- Keep `changedFlags` (the `--version` check depends on it); delete `applyFlags`, the env
+  pass, and the env warning plumbing.
+- Legacy hidden `--mode`/`--profile` (warning loop run.go:61-68, `hiddenFlags` map,
+  `printUsage` filter): pending maintainer ruling — see Open question.
 - No `--config` → defaults; `Validate` fails naming the missing required key
   (`opensearch.url is required`). Bare execution is a usage error — intended.
 
@@ -91,8 +100,10 @@ New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
   OpenSearch image).
 - `internal/cli/run_test.go`: `runChild` currently passes an env map plus flags. Rework:
   children get a TOML temp file + `--config`; flag-based cases (transport/host/port/
-  log-level) become TOML keys; the `--version` test and the legacy-flags test
-  (`TestLegacyFlagsAcceptedAndWarned`) are deleted — the flags no longer exist.
+  log-level) become TOML keys; the `--version` test STAYS (flag restored per ruling) and
+  `TestFlagSurface` keeps its version entry. The legacy-flags test
+  (`TestLegacyFlagsAcceptedAndWarned`) is deleted with the flags — pending the Open-question
+  ruling.
 - `internal/mcpserver/transport_test.go`: calls `mcpserver.New(Config{...}, log, nil)`
   directly — no env/flags involved; unaffected by B (C adds a Config field; zero value =
   gate skipped).
@@ -181,6 +192,22 @@ separate short probe deadline — one fewer magic number.
   honesty). (b) per-call only — status quo; tools/list would always show the full catalog.
   (c) registration only, per-call removed — loses call-time errors and diverges from Python.
 
+## Open question
+
+Legacy hidden flags `--mode`/`--profile` (run.go:61-68 warning loop, :150-151
+registrations, :166 hiddenFlags map): accepted but ignored, stderr warning naming the
+setting (`this setting belongs to a feature that is not ported; it is ignored`), hidden
+from the usage text — a compatibility shim so manifests copied from the Python server keep
+starting. Their Python counterparts: `--mode` ← `OPENSEARCH_MODE` (single|multi server
+mode; multi-cluster is roadmap slice D, not ported); `--profile` ← `OPENSEARCH_PROFILE`
+(AWS profile for OpenSearch Service domains; AWS integration is out of scope). With the env
+layer dead (B), a fully Python-era manifest dies at `Validate` anyway (the URL no longer
+comes from env), so the shims only help a TOML-configured deployment that still passes
+legacy flags. Options: (a) remove with the rest — consistent with the removal philosophy,
+copied manifests hard-fail with "flag not defined"; (b) keep the two shims — accept +
+ignore + warn (small surface: two registrations, the warning loop, one test). PENDING
+maintainer ruling.
+
 ## Risk
 
 - B is a large deletion (env.go ~330 lines + env_test.go ~560 lines + flag machinery + two
@@ -191,8 +218,8 @@ separate short probe deadline — one fewer magic number.
 - Python-migration users: env silently ignored; the Validate error is the only signal.
   Accepted ruling.
 - Operators with old scripts/flags: the flag package hard-fails on unknown flags
-  (`--transport http` → usage error, exit 2). Inherent to the removal; no legacy-flag
-  acceptance survives (unlike the removed-keys env warnings, which die with env.go).
+  (`--transport http` → usage error, exit 2). Inherent to the removal. Legacy
+  `--mode`/`--profile` acceptance is pending ruling (Open question).
 - Startup stall: against a black-hole cluster (firewall DROP, hung TLS) startup blocks up
   to `opensearch.timeout` (default 30s) before failing open — the pre-existing "startup
   never waits on the cluster" guarantee is retired by the maintainer's parity ruling
