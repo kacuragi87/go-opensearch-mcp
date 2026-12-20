@@ -57,58 +57,64 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 	}
 
 	return []ToolSpec{
-		// core_tools — indices domain: eight reads.
-		{Name: indices.ToolNameListIndex, NewTool: bindIndices(indices.NewListIndex)},
-		{Name: indices.ToolNameIndexMapping, NewTool: bindIndices(indices.NewIndexMapping)},
-		{Name: indices.ToolNameSearchIndex, NewTool: bindIndices(indices.NewSearchIndex)},
-		{Name: indices.ToolNameGetShards, NewTool: bindIndices(indices.NewGetShards)},
-		{Name: indices.ToolNameGetIndexInfo, NewTool: bindIndices(indices.NewGetIndexInfo)},
-		{Name: indices.ToolNameGetIndexStats, NewTool: bindIndices(indices.NewGetIndexStats)},
-		{Name: indices.ToolNameGetSegments, NewTool: bindIndices(indices.NewGetSegments)},
-		{Name: indices.ToolNameGetAllocation, NewTool: bindIndices(indices.NewGetAllocation)},
-		// core_tools — cluster domain: seven reads.
-		{Name: cluster.ToolNameGetClusterState, NewTool: bindClient(cluster.NewGetClusterState)},
-		{Name: cluster.ToolNameGetNodes, NewTool: bindClient(cluster.NewGetNodes)},
-		{Name: cluster.ToolNameCatNodes, NewTool: bindClient(cluster.NewCatNodes)},
-		{Name: cluster.ToolNameGetNodesHotThreads, NewTool: bindClient(cluster.NewGetNodesHotThreads)},
-		{Name: cluster.ToolNameGetLongRunningTasks, NewTool: bindClient(cluster.NewGetLongRunningTasks)},
-		{Name: cluster.ToolNameGetQueryInsights, NewTool: bindClient(cluster.NewGetQueryInsights)},
-		{Name: cluster.ToolNameListClusters, NewTool: bindClient(cluster.NewListClusters)},
+		// core_tools — indices domain: eight reads. IndexMapping and
+		// SearchIndex carry no MinVersion: Python has no min_version for
+		// them either, so they stay ungated.
+		{Name: indices.ToolNameListIndex, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewListIndex)},
+		{Name: indices.ToolNameIndexMapping, MinVersion: client.Version{}, NewTool: bindIndices(indices.NewIndexMapping)},
+		{Name: indices.ToolNameSearchIndex, MinVersion: client.Version{}, NewTool: bindIndices(indices.NewSearchIndex)},
+		{Name: indices.ToolNameGetShards, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetShards)},
+		{Name: indices.ToolNameGetIndexInfo, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetIndexInfo)},
+		{Name: indices.ToolNameGetIndexStats, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetIndexStats)},
+		{Name: indices.ToolNameGetSegments, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetSegments)},
+		{Name: indices.ToolNameGetAllocation, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetAllocation)},
+		// core_tools — cluster domain: seven reads. ListClusters carries no
+		// MinVersion, matching Python's no-min_version entry for it.
+		{Name: cluster.ToolNameGetClusterState, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetClusterState)},
+		{Name: cluster.ToolNameGetNodes, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetNodes)},
+		{Name: cluster.ToolNameCatNodes, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewCatNodes)},
+		{Name: cluster.ToolNameGetNodesHotThreads, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetNodesHotThreads)},
+		{Name: cluster.ToolNameGetLongRunningTasks, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetLongRunningTasks)},
+		{Name: cluster.ToolNameGetQueryInsights, MinVersion: client.Version{Major: 2, Minor: 12, Patch: 0}, NewTool: bindClient(cluster.NewGetQueryInsights)},
+		{Name: cluster.ToolNameListClusters, MinVersion: client.Version{}, NewTool: bindClient(cluster.NewListClusters)},
 		// core_tools — the generic API passthrough is a read in the registry;
 		// its write gate is runtime (allowWrite + the blocked-write callback).
-		{Name: core.ToolNameGenericOpenSearchAPI, NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
+		{Name: core.ToolNameGenericOpenSearchAPI, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
 			return core.NewGenericOpenSearchAPI(c, cfg.AllowWrite, onWriteBlocked)
 		}},
-		// search_relevance: 8 reads, 11 write-only.
-		{Name: search.ToolNameGetQuerySet, NewTool: bindClient(search.NewGetQuerySet)},
-		{Name: search.ToolNameCreateQuerySet, WriteOnly: true, NewTool: bindClient(search.NewCreateQuerySet)},
-		{Name: search.ToolNameSampleQuerySet, WriteOnly: true, NewTool: bindClient(search.NewSampleQuerySet)},
-		{Name: search.ToolNameDeleteQuerySet, WriteOnly: true, NewTool: bindClient(search.NewDeleteQuerySet)},
-		{Name: search.ToolNameGetExperiment, NewTool: bindClient(search.NewGetExperiment)},
-		{Name: search.ToolNameCreateExperiment, WriteOnly: true, NewTool: bindClient(search.NewCreateExperiment)},
-		{Name: search.ToolNameDeleteExperiment, WriteOnly: true, NewTool: bindClient(search.NewDeleteExperiment)},
-		{Name: search.ToolNameGetJudgmentList, NewTool: bindClient(search.NewGetJudgmentList)},
-		{Name: search.ToolNameCreateJudgmentList, WriteOnly: true, NewTool: bindClient(search.NewCreateJudgmentList)},
-		{Name: search.ToolNameCreateUBIJudgmentList, WriteOnly: true, NewTool: bindClient(search.NewCreateUBIJudgmentList)},
-		{Name: search.ToolNameCreateLLMJudgmentList, WriteOnly: true, NewTool: bindClient(search.NewCreateLLMJudgmentList)},
-		{Name: search.ToolNameDeleteJudgmentList, WriteOnly: true, NewTool: bindClient(search.NewDeleteJudgmentList)},
-		{Name: search.ToolNameCreateSearchConfiguration, WriteOnly: true, NewTool: bindClient(search.NewCreateSearchConfiguration)},
-		{Name: search.ToolNameGetSearchConfiguration, NewTool: bindClient(search.NewGetSearchConfiguration)},
-		{Name: search.ToolNameDeleteSearchConfiguration, WriteOnly: true, NewTool: bindClient(search.NewDeleteSearchConfiguration)},
-		{Name: search.ToolNameSearchQuerySets, NewTool: bindClient(search.NewSearchQuerySets)},
-		{Name: search.ToolNameSearchSearchConfigurations, NewTool: bindClient(search.NewSearchSearchConfigurations)},
-		{Name: search.ToolNameSearchJudgments, NewTool: bindClient(search.NewSearchJudgments)},
-		{Name: search.ToolNameSearchExperiments, NewTool: bindClient(search.NewSearchExperiments)},
-		// agentic_memory: 2 reads, 5 write-only.
-		{Name: agenticmemory.ToolNameCreateAgenticMemorySession, WriteOnly: true, NewTool: bindMemory(agenticmemory.NewCreateAgenticMemorySession)},
-		{Name: agenticmemory.ToolNameAddAgenticMemories, WriteOnly: true, NewTool: bindMemory(agenticmemory.NewAddAgenticMemories)},
-		{Name: agenticmemory.ToolNameGetAgenticMemory, NewTool: bindMemory(agenticmemory.NewGetAgenticMemory)},
-		{Name: agenticmemory.ToolNameUpdateAgenticMemory, WriteOnly: true, NewTool: bindMemory(agenticmemory.NewUpdateAgenticMemory)},
-		{Name: agenticmemory.ToolNameDeleteAgenticMemoryByID, WriteOnly: true, NewTool: bindMemory(agenticmemory.NewDeleteAgenticMemoryByID)},
-		{Name: agenticmemory.ToolNameDeleteAgenticMemoryByQuery, WriteOnly: true, NewTool: bindMemory(agenticmemory.NewDeleteAgenticMemoryByQuery)},
-		{Name: agenticmemory.ToolNameSearchAgenticMemory, NewTool: bindMemory(agenticmemory.NewSearchAgenticMemory)},
+		// search_relevance: 8 reads, 11 write-only. The 3.1.0 gate matches
+		// the handlers' CheckVersion literals; the four Search* tools are
+		// 3.5.0 (search-with-query-sets era).
+		{Name: search.ToolNameGetQuerySet, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewGetQuerySet)},
+		{Name: search.ToolNameCreateQuerySet, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateQuerySet)},
+		{Name: search.ToolNameSampleQuerySet, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewSampleQuerySet)},
+		{Name: search.ToolNameDeleteQuerySet, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewDeleteQuerySet)},
+		{Name: search.ToolNameGetExperiment, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewGetExperiment)},
+		{Name: search.ToolNameCreateExperiment, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateExperiment)},
+		{Name: search.ToolNameDeleteExperiment, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewDeleteExperiment)},
+		{Name: search.ToolNameGetJudgmentList, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewGetJudgmentList)},
+		{Name: search.ToolNameCreateJudgmentList, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateJudgmentList)},
+		{Name: search.ToolNameCreateUBIJudgmentList, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateUBIJudgmentList)},
+		{Name: search.ToolNameCreateLLMJudgmentList, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateLLMJudgmentList)},
+		{Name: search.ToolNameDeleteJudgmentList, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewDeleteJudgmentList)},
+		{Name: search.ToolNameCreateSearchConfiguration, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewCreateSearchConfiguration)},
+		{Name: search.ToolNameGetSearchConfiguration, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewGetSearchConfiguration)},
+		{Name: search.ToolNameDeleteSearchConfiguration, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 1, Patch: 0}, NewTool: bindClient(search.NewDeleteSearchConfiguration)},
+		{Name: search.ToolNameSearchQuerySets, MinVersion: client.Version{Major: 3, Minor: 5, Patch: 0}, NewTool: bindClient(search.NewSearchQuerySets)},
+		{Name: search.ToolNameSearchSearchConfigurations, MinVersion: client.Version{Major: 3, Minor: 5, Patch: 0}, NewTool: bindClient(search.NewSearchSearchConfigurations)},
+		{Name: search.ToolNameSearchJudgments, MinVersion: client.Version{Major: 3, Minor: 5, Patch: 0}, NewTool: bindClient(search.NewSearchJudgments)},
+		{Name: search.ToolNameSearchExperiments, MinVersion: client.Version{Major: 3, Minor: 5, Patch: 0}, NewTool: bindClient(search.NewSearchExperiments)},
+		// agentic_memory: 2 reads, 5 write-only. All seven are 3.3.0, the
+		// version that introduced the agentic-memory APIs.
+		{Name: agenticmemory.ToolNameCreateAgenticMemorySession, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewCreateAgenticMemorySession)},
+		{Name: agenticmemory.ToolNameAddAgenticMemories, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewAddAgenticMemories)},
+		{Name: agenticmemory.ToolNameGetAgenticMemory, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewGetAgenticMemory)},
+		{Name: agenticmemory.ToolNameUpdateAgenticMemory, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewUpdateAgenticMemory)},
+		{Name: agenticmemory.ToolNameDeleteAgenticMemoryByID, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewDeleteAgenticMemoryByID)},
+		{Name: agenticmemory.ToolNameDeleteAgenticMemoryByQuery, WriteOnly: true, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewDeleteAgenticMemoryByQuery)},
+		{Name: agenticmemory.ToolNameSearchAgenticMemory, MinVersion: client.Version{Major: 3, Minor: 3, Patch: 0}, NewTool: bindMemory(agenticmemory.NewSearchAgenticMemory)},
 		// observability: PPLQuery is POST-only but Python marks it
 		// bypass_write_filter, so it survives the write filter.
-		{Name: core.ToolNamePPLQuery, WriteOnly: true, BypassWrite: true, NewTool: bindClient(core.NewPPLQuery)},
+		{Name: core.ToolNamePPLQuery, WriteOnly: true, BypassWrite: true, MinVersion: client.Version{Major: 2, Minor: 0, Patch: 0}, NewTool: bindClient(core.NewPPLQuery)},
 	}
 }
