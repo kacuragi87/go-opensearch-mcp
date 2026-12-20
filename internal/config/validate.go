@@ -17,14 +17,14 @@ func builtinCategories() []string {
 }
 
 // Validate reports the first configuration the server cannot start with. It
-// exists so a bad file, env or flag fails at startup with a message naming the
+// exists so a bad config file fails at startup with a message naming the
 // setting, instead of surfacing as a confusing runtime failure later.
 //
 // It returns the first problem rather than a list: the caller prints the error
 // as one line, and a user fixes the file one key at a time anyway.
 //
-// The server settings are checked before the cluster ones on purpose: `--transport
-// stream` is a mistyped flag and must be reported as such, even though no URL is
+// The server settings are checked before the cluster ones on purpose: a
+// mistyped server.transport must be reported as such, even though no URL is
 // configured yet and that would also be an error.
 func (c Config) Validate() error {
 	if err := c.validateServer(); err != nil {

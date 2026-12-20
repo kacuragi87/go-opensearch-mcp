@@ -21,9 +21,9 @@ import (
 )
 
 // writeConfig puts a TOML document in the test's temp dir and returns its path.
-// A real file is used rather than a fake loader because the precedence chain is
-// exactly "Load, then env, then flags" — stubbing Load would leave the only
-// interesting seam untested.
+// A real file is used rather than a fake loader because the config chain is
+// exactly "Defaults, then the file --config names" — stubbing Load would leave
+// the only interesting seam untested.
 func writeConfig(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "config.toml")
@@ -46,13 +46,18 @@ func parseFlags(t *testing.T, args []string) *flag.FlagSet {
 	return fs
 }
 
-// TestLoadConfigPrecedence is the central contract in one place:
-// flags > env > file, with each source winning only the keys it actually sets.
-// Every layer sets a different field in each scenario, so a swapped call order
-// changes the result instead of being masked by one source overwriting the
-// whole struct.
-func TestLoadConfigPrecedence(t *testing.T) {
-	const file = `
+// TestLoadConfigFileOverDefaults is the central contract in one place: the TOML
+// file --config names is the configuration, keys it lists land in Config, and
+// keys it does not mention keep their documented defaults.
+func TestLoadConfigFileOverDefaults(t *testing.T) {
+	tests := []struct {
+		name string
+		file string
+		want func(t *testing.T, cfg configSnapshot)
+	}{
+		{
+			name: "every listed key lands",
+			file: `
 [server]
 transport  = "http"
 host       = "0.0.0.0"
@@ -62,15 +67,7 @@ log_format = "json"
 
 [opensearch]
 url = ["https://file-node:9200"]
-`
-	tests := []struct {
-		name string
-		args []string
-		env  map[string]string
-		want func(t *testing.T, cfg configSnapshot)
-	}{
-		{
-			name: "file only",
+`,
 			want: func(t *testing.T, cfg configSnapshot) {
 				if cfg.port != 9100 || cfg.host != "0.0.0.0" || cfg.transport != "http" {
 					t.Errorf("cfg = %+v; want the file's values", cfg)
@@ -83,100 +80,28 @@ url = ["https://file-node:9200"]
 			},
 		},
 		{
-			name: "env beats file",
-			env:  map[string]string{"MCP_PORT": "9200", "MCP_LOG_LEVEL": "error"},
+			// The documented workflow: a file lists only what differs, and every
+			// default it does not mention survives the decode.
+			name: "unlisted keys keep the defaults",
+			file: `
+[opensearch]
+url = ["https://file-node:9200"]
+`,
 			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.port != 9200 {
-					t.Errorf("port = %d; want 9200 (env beats file)", cfg.port)
+				if cfg.transport != "stdio" || cfg.host != "127.0.0.1" || cfg.port != 9900 {
+					t.Errorf("cfg = %+v; want the defaults", cfg)
 				}
-				if cfg.logLevel != "error" {
-					t.Errorf("log_level = %q; want error (env beats file)", cfg.logLevel)
-				}
-				// A key env does not set must keep the file's value.
-				if cfg.host != "0.0.0.0" || cfg.transport != "http" || cfg.logFormat != "json" {
-					t.Errorf("cfg = %+v; env clobbered keys it did not set", cfg)
-				}
-			},
-		},
-		{
-			name: "flag beats env",
-			args: []string{"-port", "9300"},
-			env:  map[string]string{"MCP_PORT": "9200"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.port != 9300 {
-					t.Errorf("port = %d; want 9300 (flag beats env)", cfg.port)
-				}
-			},
-		},
-		{
-			name: "flag beats file on a key env left alone",
-			args: []string{"-transport", "stdio"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.transport != "stdio" {
-					t.Errorf("transport = %q; want stdio (flag beats file)", cfg.transport)
-				}
-				if cfg.port != 9100 {
-					t.Errorf("port = %d; want 9100 from the file", cfg.port)
-				}
-			},
-		},
-		{
-			// -host and -log-format get their own case because each has its
-			// own changed guard: a guard wired to the wrong flag name leaves the
-			// source value in place and no other case would notice.
-			name: "flag beats env for host and log-format",
-			args: []string{"-host", "10.0.0.5", "-log-format", "text"},
-			env:  map[string]string{"MCP_HOST": "192.0.2.1", "MCP_LOG_FORMAT": "json"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.host != "10.0.0.5" {
-					t.Errorf("host = %q; want 10.0.0.5 (flag beats env)", cfg.host)
-				}
-				if cfg.logFormat != "text" {
-					t.Errorf("log_format = %q; want text (flag beats env)", cfg.logFormat)
-				}
-			},
-		},
-		{
-			// -debug is an alias for -log-level debug; the deleted flags_test.go
-			// pinned this, and without a case here a regression in the alias
-			// branch ships green.
-			name: "debug sets log level debug",
-			args: []string{"-debug"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.logLevel != "debug" {
-					t.Errorf("log_level = %q; want debug (-debug alias)", cfg.logLevel)
-				}
-			},
-		},
-		{
-			// An explicit -log-level wins over -debug regardless of argument
-			// order: changed answers "did the user spell this out?".
-			name: "explicit log-level wins over debug",
-			args: []string{"-debug", "-log-level", "warn"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.logLevel != "warn" {
-					t.Errorf("log_level = %q; want warn (explicit -log-level beats -debug)", cfg.logLevel)
-				}
-			},
-		},
-		{
-			name: "explicit log-level wins over debug (reversed order)",
-			args: []string{"-log-level", "warn", "-debug"},
-			want: func(t *testing.T, cfg configSnapshot) {
-				if cfg.logLevel != "warn" {
-					t.Errorf("log_level = %q; want warn (explicit -log-level beats -debug)", cfg.logLevel)
+				if cfg.logLevel != "info" || cfg.logFormat != "text" {
+					t.Errorf("log = %q/%q; want info/text from the defaults", cfg.logLevel, cfg.logFormat)
 				}
 			},
 		},
 	}
 
-	path := writeConfig(t, file)
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"-config", path}, tc.args...)
-			fs := parseFlags(t, args)
-
-			cfg, _, err := loadConfig(fs, lookupFrom(tc.env))
+			fs := parseFlags(t, []string{"-config", writeConfig(t, tc.file)})
+			cfg, err := loadConfig(fs)
 			if err != nil {
 				t.Fatalf("loadConfig: %v", err)
 			}
@@ -199,24 +124,12 @@ type configSnapshot struct {
 	logLevel, logFormat string
 }
 
-// lookupFrom builds the env lookup the tests drive: a fixed map, so a developer
-// machine's ambient OPENSEARCH_*/MCP_* exports cannot change the outcome.
-func lookupFrom(m map[string]string) func(string) (string, bool) {
-	return func(k string) (string, bool) {
-		v, ok := m[k]
-		return v, ok
-	}
-}
-
-// TestLoadConfigDefaultsWithoutFileOrEnv pins the base layer: with no file and no
-// env, the answer is Defaults() and the flag layer adds only what was set.
-func TestLoadConfigDefaultsWithoutFileOrEnv(t *testing.T) {
-	cfg, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(nil))
+// TestLoadConfigDefaultsWithoutFile pins the base layer: with no file, the
+// answer is Defaults().
+func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
+	cfg, err := loadConfig(parseFlags(t, nil))
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
-	}
-	if len(warnings) != 0 {
-		t.Errorf("warnings = %v; want none", warnings)
 	}
 	if cfg.Server.Transport != "stdio" || cfg.Server.Port != 9900 {
 		t.Errorf("cfg = %+v; want the defaults", cfg.Server)
@@ -229,24 +142,8 @@ func TestLoadConfigDefaultsWithoutFileOrEnv(t *testing.T) {
 func TestLoadConfigMissingFileExitsTwo(t *testing.T) {
 	fs := parseFlags(t, []string{"-config", filepath.Join(t.TempDir(), "nope.toml")})
 
-	_, _, err := loadConfig(fs, lookupFrom(nil))
-	if err == nil {
+	if _, err := loadConfig(fs); err == nil {
 		t.Fatal("loadConfig accepted a missing file")
-	}
-}
-
-// TestLoadConfigReturnsEnvWarnings is the plumbing the warning contract rests
-// on: the removed-key warnings must survive loadConfig so Run can print them
-// before validation runs.
-func TestLoadConfigReturnsEnvWarnings(t *testing.T) {
-	_, warnings, err := loadConfig(parseFlags(t, nil), lookupFrom(map[string]string{
-		"OPENSEARCH_MODE": "multi",
-	}))
-	if err != nil {
-		t.Fatalf("loadConfig: %v", err)
-	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "OPENSEARCH_MODE") {
-		t.Fatalf("warnings = %v; want one naming OPENSEARCH_MODE", warnings)
 	}
 }
 
@@ -275,10 +172,10 @@ func TestMain(m *testing.M) {
 
 // runChild runs the binary with args, env and stdin; returns exit code,
 // stdout, stderr. The child's environment is the parent's minus every
-// OPENSEARCH_*/MCP_* variable, plus the test's explicit env: a developer
-// machine's exports must not change the outcome (spec Test strategy: "the child
-// gets an explicit env"), and a leaked OPENSEARCH_URL would let a test talk to a
-// real cluster.
+// OPENSEARCH_*/MCP_* variable, plus the test's explicit env: the stripping is
+// vestigial (env no longer configures anything) but kept so the child gets an
+// explicit environment and a developer machine's exports stay out of every
+// test.
 func runChild(t *testing.T, env map[string]string, stdin string, args ...string) (int, string, string) {
 	t.Helper()
 	cmd := exec.Command(binPath, args...)
@@ -301,7 +198,8 @@ func runChild(t *testing.T, env map[string]string, stdin string, args ...string)
 }
 
 // hermeticEnv returns the parent environment with every config-prefix variable
-// removed, so a test's outcome does not depend on the machine.
+// removed. Env no longer configures the server, so the stripping is a no-op in
+// practice; it stays so a test's outcome never depends on the machine.
 func hermeticEnv() []string {
 	out := make([]string, 0, len(os.Environ()))
 	for _, kv := range os.Environ() {
@@ -348,6 +246,22 @@ func TestVersionPrintsBuildVersion(t *testing.T) {
 	}
 }
 
+// TestVersionWinsOverConfig pins the maintainer clarification: --version
+// short-circuits BEFORE the config is read, so it prints and exits 0 even when
+// --config names a file that does not exist. Config errors must not appear.
+func TestVersionWinsOverConfig(t *testing.T) {
+	code, out, errOut := runChild(t, nil, "", "--version", "--config", "/nonexistent.toml")
+	if code != 0 {
+		t.Errorf("exit code = %d; want 0 (--version must not touch config)", code)
+	}
+	if !strings.Contains(out, "mcp-opensearch") {
+		t.Errorf("stdout = %q; want the version line", out)
+	}
+	if errOut != "" {
+		t.Errorf("stderr = %q; want empty (--version short-circuits before config load)", errOut)
+	}
+}
+
 func TestUnknownFlagExitsTwo(t *testing.T) {
 	code, out, errOut := runChild(t, nil, "", "-nope")
 	if code != 2 {
@@ -387,55 +301,89 @@ func TestValidationErrorExitsTwo(t *testing.T) {
 	}
 }
 
-func TestWarningsPrecedeValidation(t *testing.T) {
-	code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_MODE": "multi"}, "")
+// TestEnvNoLongerRead pins the maintainer ruling: env dies entirely. A URL in
+// the environment configures nothing — Validate's error is the only migration
+// signal.
+func TestEnvNoLongerRead(t *testing.T) {
+	code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_URL": closedPortURL(t)},
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
 	if code != 2 {
-		t.Errorf("exit code = %d; want 2", code)
+		t.Errorf("exit code = %d; want 2 (env must not configure the server)", code)
 	}
-	warningAt := strings.Index(errOut, "OPENSEARCH_MODE")
-	errorAt := strings.Index(errOut, "opensearch.url")
-	if warningAt < 0 {
-		t.Fatalf("stderr = %q; want the OPENSEARCH_MODE warning", errOut)
-	}
-	if errorAt < 0 {
-		t.Fatalf("stderr = %q; want the opensearch.url error", errOut)
-	}
-	if warningAt > errorAt {
-		t.Errorf("validation error was printed before the warning:\n%s", errOut)
+	if !strings.Contains(errOut, "opensearch.url is required") {
+		t.Errorf("stderr = %q; want the Validate error naming opensearch.url", errOut)
 	}
 }
 
-func TestInvalidLevelStillWarnsThenExitsTwo(t *testing.T) {
-	code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_MODE": "multi"}, "", "-log-level", "verbose")
+// TestRemovedFlagsRejected pins the reduced flag surface: flags beyond
+// --config/--version are rejected by the flag package itself.
+func TestRemovedFlagsRejected(t *testing.T) {
+	code, _, errOut := runChild(t, nil,
+		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n", "--transport", "stdio")
 	if code != 2 {
 		t.Errorf("exit code = %d; want 2", code)
 	}
-	if !strings.Contains(errOut, "OPENSEARCH_MODE") {
-		t.Errorf("stderr = %q; want the warning even though the level is invalid", errOut)
+	if !strings.Contains(errOut, "flag provided but not defined") {
+		t.Errorf("stderr = %q; want the flag package's rejection of --transport", errOut)
+	}
+}
+
+// TestInvalidLogLevelExitsTwo pins that an unknown log_level fails at startup
+// with a message naming the setting: the logger falls back to info inside
+// logging.New, so validation is what reports it.
+func TestInvalidLogLevelExitsTwo(t *testing.T) {
+	path := writeConfig(t, `
+[server]
+log_level = "verbose"
+`)
+	code, _, errOut := runChild(t, nil, "", "--config", path)
+	if code != 2 {
+		t.Errorf("exit code = %d; want 2", code)
 	}
 	if !strings.Contains(errOut, "log_level") {
-		t.Errorf("stderr = %q; want the log_level validation error", errOut)
+		t.Errorf("stderr = %q; want it to name log_level", errOut)
 	}
 }
 
-func TestLogLevelErrorSilencesWarnings(t *testing.T) {
-	code, _, errOut := runChild(t, map[string]string{
-		"OPENSEARCH_MODE": "multi",
-		"OPENSEARCH_URL":  "https://localhost:9200",
-	}, "", "-log-level", "error")
+// TestLogLevelErrorSilencesInfoLogs pins that the log_level from the config
+// file governs what the process logs: the info-level config_loaded record is
+// emitted at the default level and silenced when the level is error.
+func TestLogLevelErrorSilencesInfoLogs(t *testing.T) {
+	// Positive control first: at the default level the record is there, so the
+	// silenced check below cannot pass on a logger that never writes.
+	code, _, errOut := runChild(t, nil, "", "--config", writeConfig(t, `
+[opensearch]
+url = ["https://localhost:9200"]
+`))
 	if code != 0 {
 		t.Fatalf("exit code = %d; want 0", code)
 	}
-	if strings.Contains(errOut, "OPENSEARCH_MODE") {
-		t.Errorf("stderr = %q; -log-level error must silence the warning", errOut)
+	if !strings.Contains(errOut, "configuration loaded") {
+		t.Errorf("stderr = %q; want the info-level config_loaded record", errOut)
+	}
+
+	code, _, errOut = runChild(t, nil, "", "--config", writeConfig(t, `
+[server]
+log_level = "error"
+
+[opensearch]
+url = ["https://localhost:9200"]
+`))
+	if code != 0 {
+		t.Fatalf("exit code = %d; want 0", code)
+	}
+	if strings.Contains(errOut, "configuration loaded") {
+		t.Errorf("stderr = %q; log_level error must silence the info record", errOut)
 	}
 }
 
 func TestClientConstructionFailure(t *testing.T) {
-	code, out, errOut := runChild(t, map[string]string{
-		"OPENSEARCH_URL":          "https://localhost:9200",
-		"OPENSEARCH_CA_CERT_PATH": filepath.Join(t.TempDir(), "missing.pem"),
-	}, "")
+	path := writeConfig(t, fmt.Sprintf(`
+[opensearch]
+url = ["https://localhost:9200"]
+ca_cert_path = %q
+`, filepath.Join(t.TempDir(), "missing.pem")))
+	code, out, errOut := runChild(t, nil, "", "--config", path)
 	if code != 1 {
 		t.Errorf("exit code = %d; want 1 (runtime failure)", code)
 	}
@@ -450,13 +398,18 @@ func TestClientConstructionFailure(t *testing.T) {
 // TestStdioServesToolsList is the stronger form the spec asks for: the child
 // gets the real os.Stdin/os.Stdout the production code uses, and the assertion
 // is on the real JSON-RPC frame. The default policy serves only core_tools
-// (16), so the env enables all four populated categories to pin the full
+// (16), so the config enables all four populated categories to pin the full
 // 43-tool catalog.
 func TestStdioServesToolsList(t *testing.T) {
-	code, out, _ := runChild(t, map[string]string{
-		"OPENSEARCH_URL":                closedPortURL(t),
-		"OPENSEARCH_ENABLED_CATEGORIES": "core_tools,search_relevance,agentic_memory,observability",
-	}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	path := writeConfig(t, fmt.Sprintf(`
+[opensearch]
+url = [%q]
+
+[tools]
+enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "observability"]
+`, closedPortURL(t)))
+	code, out, _ := runChild(t, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n",
+		"--config", path)
 	if code != 0 {
 		t.Fatalf("exit code = %d; want 0", code)
 	}
@@ -486,40 +439,19 @@ func TestStdioServesToolsList(t *testing.T) {
 	}
 }
 
-func TestLegacyFlagsAcceptedAndWarned(t *testing.T) {
-	code, out, errOut := runChild(t, map[string]string{"OPENSEARCH_URL": closedPortURL(t)},
-		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n", "-mode", "solo")
-	if code != 0 {
-		t.Fatalf("exit code = %d; want 0 (accepted, ignored)", code)
-	}
-	if !strings.Contains(errOut, "mode") {
-		t.Errorf("stderr = %q; want the not-ported warning naming mode", errOut)
-	}
-	if !strings.Contains(out, `"tools"`) {
-		t.Errorf("stdout = %q; want the tools/list frame", out)
-	}
-}
-
 // TestFlagSurface proves every flag still parses: a renamed or dropped flag
 // would exit 2 with "not defined", which is the regression this pins.
 func TestFlagSurface(t *testing.T) {
-	url := closedPortURL(t)
 	tests := []struct {
 		name string
 		args []string
 	}{
 		{"config", []string{"-config", filepath.Join(t.TempDir(), "nope.toml")}},
-		{"transport", []string{"-transport", "stdio"}},
-		{"host", []string{"-host", "127.0.0.1"}},
-		{"port", []string{"-port", "9900"}},
-		{"log-level", []string{"-log-level", "info"}},
-		{"log-format", []string{"-log-format", "text"}},
-		{"debug", []string{"-debug"}},
 		{"version", []string{"-version"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			code, _, errOut := runChild(t, map[string]string{"OPENSEARCH_URL": url}, "", tc.args...)
+			code, _, errOut := runChild(t, nil, "", tc.args...)
 			if code == 2 && strings.Contains(errOut, "not defined") {
 				t.Errorf("flag %s did not parse: %q", tc.name, errOut)
 			}
@@ -530,10 +462,13 @@ func TestFlagSurface(t *testing.T) {
 // TestLegacyKeyAcceptedServerStarts pins spec Decision 4: discovery is dead,
 // but the key stays accepted and the server starts.
 func TestLegacyKeyAcceptedServerStarts(t *testing.T) {
-	code, out, _ := runChild(t, map[string]string{
-		"OPENSEARCH_URL":            closedPortURL(t),
-		"OPENSEARCH_DISCOVER_NODES": "true",
-	}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n")
+	path := writeConfig(t, fmt.Sprintf(`
+[opensearch]
+url = [%q]
+discover_nodes = true
+`, closedPortURL(t)))
+	code, out, _ := runChild(t, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n",
+		"--config", path)
 	if code != 0 {
 		t.Fatalf("exit code = %d; want 0", code)
 	}
@@ -556,8 +491,18 @@ func TestShutdownBySignalExitsZero(t *testing.T) {
 		t.Fatalf("split: %v", err)
 	}
 
-	cmd := exec.Command(binPath, "-transport", "http", "-host", "127.0.0.1", "-port", port)
-	cmd.Env = append(hermeticEnv(), "OPENSEARCH_URL="+closedPortURL(t))
+	path := writeConfig(t, fmt.Sprintf(`
+[server]
+transport = "http"
+host = "127.0.0.1"
+port = %s
+
+[opensearch]
+url = [%q]
+`, port, closedPortURL(t)))
+
+	cmd := exec.Command(binPath, "--config", path)
+	cmd.Env = hermeticEnv()
 	cmd.Stdin = strings.NewReader("")
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -600,17 +545,23 @@ func TestShutdownBySignalExitsZero(t *testing.T) {
 }
 
 // TestHelpPrintsUsageAndExitsZero pins spec Decision 7: usage output is plain,
-// flag.PrintDefaults format, on stdout, exit 0. The legacy flags must not leak
-// into it (they are registered but hidden by output ownership).
+// flag.PrintDefaults format, on stdout, exit 0. The flags this server does not
+// honour must not leak into it.
 func TestHelpPrintsUsageAndExitsZero(t *testing.T) {
 	code, out, _ := runChild(t, nil, "", "-h")
 	if code != 0 {
 		t.Errorf("exit code = %d; want 0", code)
 	}
-	if !strings.Contains(out, "-transport") {
-		t.Errorf("usage does not name -transport:\n%s", out)
+	if !strings.Contains(out, "-config") {
+		t.Errorf("usage does not name -config:\n%s", out)
+	}
+	if !strings.Contains(out, "-version") {
+		t.Errorf("usage does not name -version:\n%s", out)
+	}
+	if strings.Contains(out, "transport") {
+		t.Errorf("usage leaks a removed flag:\n%s", out)
 	}
 	if strings.Contains(out, "mode") {
-		t.Errorf("usage leaks the legacy mode flag:\n%s", out)
+		t.Errorf("usage leaks a removed flag:\n%s", out)
 	}
 }
