@@ -1,0 +1,301 @@
+# Tool Filtering & Registration Policy — Design
+
+## Intent
+
+Port the Python server's tool filtering and registration system to Go: write policy (`allow_write`), category system, enabled/disabled filters (tools, categories, regex), and `_meta.category` stamping. Replace per-domain `Register` functions with an explicit central registry where each tool is declared with its category and write classification.
+
+## Goals
+
+1. **Default behaviour matches Python**: `allow_write=true` default; `enabled_categories=[core_tools]` default → 16 tools visible by default (indices + cluster + GenericApi).
+2. **Write policy**: when `allow_write=false`, write-only tools (no GET among their HTTP methods) are removed from registration, unless exempted via `bypass_write_filter` or `allow_write_categories`.
+3. **Runtime write block**: GenericOpenSearchApiTool blocks POST/PUT/DELETE/PATCH calls when `allow_write=false`.
+4. **Category system**: built-in categories (Python names, Go grouping) + user-defined categories; `_meta.category` stamped on each tool.
+5. **Enabled/disabled filters**: enabled_tools + enabled_categories + enabled_tools_regex (union), then disabled (disabled wins). Unknown names in filters are logged and ignored (Python `validate_tools` behaviour).
+6. **Central registry**: `internal/tools/register.go` becomes the single source of truth — explicit category→tool mapping, no per-domain Register functions.
+
+## Non-goals
+
+- YAML config file filtering (`filter_path`) — Go has no YAML config.
+- `multi_only` / serverless / memory_tool filters — no multi-mode, no AWS memory.
+- Strict validation of unknown tool names in filters — Python is lenient, we stay lenient.
+- `skills` / `analytics` categories with actual tools — LogPatternAnalysisTool not ported; DataDistribution/MetricChange are future candidates.
+
+## Constraints
+
+- mcp-go v1.5.0: `mcp.Tool.Meta` supports `_meta` fields; `AddTool(tool mcp.Tool, handler)` is the registration point.
+- Config fields already exist in `internal/tools/config.go`: `EnabledCategories`, `DisabledCategories`, `EnabledTools`, `DisabledTools`, `EnabledToolsRegex`, `DisabledToolsRegex`, `AllowWrite`, `Categories`.
+- `WriteBlocked` helper exists in `opensearch_client/errors.go` but has no call site.
+- All 43 tools have exported `ToolName` constants.
+
+## Approaches
+
+### Approach A: Gate in domain Register (rejected)
+
+Each domain's `Register` receives `allowWrite bool` and wraps write-only tools in `if allowWrite`. Category metadata added as parameters.
+
+**Trade-off**: Minimal diff, but the same filter logic (enabled/disabled/regex/write) is duplicated across five domains. When categories and regex are added, each domain must know the full policy matrix. Category stamping requires passing metadata through five call sites.
+
+**Why rejected**: The maintainer wants to close the entire filtering task at once. Centralization gives one implementation, one data source, one place to test.
+
+### Approach B: Central registry in register.go (chosen)
+
+Domains export constructors for each tool (e.g., `indices.NewListIndex()` returns `ToolSpec`). `register.go` holds an explicit category→tool mapping, applies filters, calls `s.AddTool`.
+
+**Trade-off**: Larger diff — all five domain `Register` functions are replaced with exported constructors. But: one filter implementation, one category map, one place to add new tools, tests can verify the entire filter matrix in one place.
+
+**Why chosen**: The maintainer's request is to port the *entire* filtering system. A central registry is the only way to avoid duplicating policy logic across domains.
+
+### Approach C: Full metadata registry with http_methods (rejected)
+
+Mirror Python's `TOOL_REGISTRY` exactly: each tool has `http_methods`, `bypass_write_filter`, `category` metadata. Filter operates on this table.
+
+**Trade-off**: Maximum Python parity, but requires storing method metadata that Go tools don't currently expose. More data to maintain.
+
+**Why rejected**: Go tools already know their HTTP method (it's in the handler). Storing it separately is redundant. The write-only classification can be derived from the tool's purpose, not from a metadata table.
+
+## Design
+
+### 1. ToolSpec type
+
+```go
+// ToolSpec is a tool declaration for the central registry.
+type ToolSpec struct {
+    Name        string           // Tool name (must match ToolName constant)
+    Category    string           // Built-in category name (e.g., "core_tools")
+    WriteOnly   bool             // True if tool has no GET method (write-only)
+    BypassWrite bool             // True if tool survives write filter even when WriteOnly
+    NewTool     func() (mcp.Tool, mcpgo.ToolHandlerFunc)
+}
+```
+
+Each domain exports constructors:
+
+```go
+// indices/register.go (replaces Register)
+func NewListIndex(c *client.Client, cfg Config) ToolSpec {
+    return ToolSpec{
+        Name:      ToolNameListIndex,
+        Category:  "core_tools",
+        WriteOnly: false,
+        NewTool:   func() (mcp.Tool, mcpgo.ToolHandlerFunc) { ... },
+    }
+}
+```
+
+### 2. Central registry in register.go
+
+```go
+// register.go
+func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config) {
+    specs := []ToolSpec{
+        // core_tools (16 tools)
+        indices.NewListIndex(c, cfg.Indices),
+        indices.NewIndexMapping(c, cfg.Indices),
+        // ... 14 more indices/cluster tools
+        core.NewGenericOpenSearchAPI(c),
+        
+        // search_relevance (19 tools)
+        search.NewGetQuerySet(c),
+        // ... 18 more search tools
+        
+        // agentic_memory (7 tools)
+        agenticmemory.NewCreateSession(c, cfg.AgenticMemory),
+        // ... 6 more agentic memory tools
+        
+        // observability (1 tool)
+        core.NewPPLQuery(c),
+    }
+    
+    filtered := applyFilters(specs, cfg)
+    for _, spec := range filtered {
+        tool, handler := spec.NewTool()
+        if spec.Category != "" {
+            tool.Meta = &mcp.Meta{AdditionalFields: map[string]any{"category": spec.Category}}
+        }
+        s.AddTool(tool, handler)
+    }
+}
+```
+
+### 3. Filter pipeline
+
+Order matches Python: write → enabled → disabled.
+
+```go
+func applyFilters(specs []ToolSpec, cfg Config) []ToolSpec {
+    // 1. Write filter
+    if !cfg.AllowWrite {
+        exempt := buildExemptSet(cfg.AllowWriteCategories, cfg.Categories)
+        specs = applyWriteFilter(specs, exempt)
+    }
+    
+    // 2. Enabled filter (union of tools, categories, regex)
+    if hasEnabledFilter(cfg) {
+        specs = applyEnabledFilter(specs, cfg)
+    }
+    
+    // 3. Disabled filter (disabled wins)
+    if hasDisabledFilter(cfg) {
+        specs = applyDisabledFilter(specs, cfg)
+    }
+    
+    return specs
+}
+```
+
+**Write filter**: Remove tools where `WriteOnly=true` and `BypassWrite=false`, unless in exempt set.
+
+**Enabled filter**: Tool survives if it matches any of:
+- `EnabledTools` list (case-insensitive name match)
+- `EnabledCategories` list (category match)
+- `EnabledToolsRegex` list (regex match on name, case-insensitive)
+
+**Disabled filter**: Remove tool if it matches any of:
+- `DisabledTools` list
+- `DisabledCategories` list
+- `DisabledToolsRegex` list
+
+Unknown names in filters are logged and ignored (Python `validate_tools` behaviour).
+
+### 4. Built-in categories
+
+```go
+var builtinCategories = map[string][]string{
+    "core_tools": {
+        "ListIndexTool", "IndexMappingTool", "SearchIndexTool", "GetShardsTool",
+        "GetClusterStateTool", "GetSegmentsTool", "CatNodesTool", "GetIndexInfoTool",
+        "GetIndexStatsTool", "GetQueryInsightsTool", "GetNodesHotThreadsTool",
+        "GetAllocationTool", "GetLongRunningTasksTool", "GetNodesTool",
+        "ListClustersTool", "GenericOpenSearchApiTool",
+    },
+    "search_relevance": { /* 19 search tools */ },
+    "agentic_memory":   { /* 7 agentic memory tools */ },
+    "observability":    { "PPLQueryTool" },
+    "skills":           {}, // LogPatternAnalysisTool not ported
+    "analytics":        {}, // = observability + skills
+}
+```
+
+Note: `core_tools` has 16 tools (indices 8 + cluster 7 + GenericApi 1), not Python's 9. Python's `core_tools` contains ClusterHealthTool, CountTool, ExplainTool, MsearchTool which are not ported to Go. Go's `core_tools` includes GetClusterState, GetNodes, CatNodes, etc. which Python doesn't categorize.
+
+### 5. Default config
+
+```go
+// config/toml.go
+func Default() Config {
+    return Config{
+        Tools: tools.Config{
+            AllowWrite: true, // Changed from false
+            EnabledCategories: &[]string{"core_tools"},
+        },
+        // ... other defaults
+    }
+}
+```
+
+### 6. Runtime write block in GenericOpenSearchApiTool
+
+```go
+// core/genericapi.go
+func NewGenericOpenSearchAPI(c *client.Client, allowWrite bool) ToolSpec {
+    return ToolSpec{
+        Name:      ToolNameGenericOpenSearchAPI,
+        Category:  "core_tools",
+        WriteOnly: false,
+        NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {
+            tool := toolGenericOpenSearchAPI()
+            handler := func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+                // Check write method
+                method := strings.ToUpper(tcr.GetArguments()["method"].(string))
+                if !allowWrite && isWriteMethod(method) {
+                    // Tool error result (not bare error) — matches codebase convention
+                    // and Python is_error:True. Increments write_blocked_total metric.
+                    metrics.WriteBlockedTotal.Inc()
+                    return mcp.NewToolResultError(client.WriteBlocked(method).Error()), nil
+                }
+                return toolGenericOpenSearchAPIHandler(ctx, c, tcr)
+            }
+            return tool, handler
+        },
+    }
+}
+```
+
+`isWriteMethod` returns true for POST, PUT, DELETE, PATCH (not HEAD, not GET).
+
+**Rejection shape ruling**: Return `mcp.NewToolResultError(msg), nil` (tool error result), NOT `nil, err` (bare Go error). Rationale: all Go tool handlers in this repo return tool error results; mcp-go v1.5.0 treats `(nil, err)` as JSON-RPC INTERNAL_ERROR with `is_error="false"` in the call_tool_total hook — the opposite of Python's `is_error: True`. Tool error result matches codebase convention and Python parity.
+
+**Metric ruling**: Add `mcp_opensearch_write_blocked_total` Prometheus counter in `internal/metrics`. Increment at the rejection site (the handler that blocks the write). This fulfills the contract documented in `WriteBlocked`'s doc comment.
+
+### 7. Config changes
+
+Add to `internal/tools/config.go`:
+
+```go
+type Config struct {
+    // ... existing fields
+    AllowWriteCategories []string `toml:"allow_write_categories"`
+}
+```
+
+Add env binding in `internal/config/env.go`:
+
+```go
+{key: "OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES", apply: func(c *Config, raw string) error {
+    c.Tools.AllowWriteCategories = splitList(raw)
+    return nil
+}},
+```
+
+**Scope ruling**: `allow_write_categories` may reference BOTH built-in categories (core_tools, search_relevance, agentic_memory, observability, skills, analytics) AND user-defined categories from `cfg.Categories`. This matches Python's behaviour where `allow_write_categories` exempts any category by name.
+
+Update `validate.go` `builtinCategories()`:
+
+```go
+func builtinCategories() []string {
+    return []string{"core_tools", "search_relevance", "agentic_memory", "observability", "skills", "analytics"}
+}
+```
+
+Remove `monitoring` (not in Python).
+
+### 8. Metrics
+
+Add `mcp_opensearch_write_blocked_total` Prometheus counter in `internal/metrics`:
+
+```go
+// internal/metrics/metrics.go
+var writeBlockedTotal = promauto.NewCounterVec(
+    prometheus.CounterOpts{
+        Name: "mcp_opensearch_write_blocked_total",
+        Help: "Number of write operations blocked due to allow_write=false",
+    },
+    []string{"method"},
+)
+```
+
+Increment at the rejection site in GenericOpenSearchApiTool handler (see §6). Label by HTTP method (POST, PUT, DELETE, PATCH).
+
+This fulfills the contract documented in `WriteBlocked`'s doc comment: "incremented by the handler at the rejection site".
+
+### 8. Test strategy
+
+- **Unit tests**: Test `applyFilters` with various configs (write filter, enabled filter, disabled filter, combinations).
+- **Integration tests**: Existing e2e tests configure `EnabledCategories` to include all categories, then verify all 43 tools are visible.
+- **Write policy tests**: Configure `AllowWrite=false`, verify write-only tools are removed, GenericApi blocks write methods.
+
+## What's left to the builder
+
+1. Implement `ToolSpec` type and constructor pattern for all 43 tools.
+2. Replace domain `Register` functions with exported constructors.
+3. Implement filter pipeline in `register.go`.
+4. Add `AllowWriteCategories` config field and env binding.
+5. Update `builtinCategories()` in `validate.go`.
+6. Change `AllowWrite` default to `true` in `config/toml.go`.
+7. Implement runtime write block in GenericOpenSearchApiTool.
+8. Update all tests to use new registration pattern.
+9. Add e2e test that configures all categories and verifies 43 tools.
+
+## Risk
+
+The largest risk is the refactor itself — replacing five domain `Register` functions with 43 constructors is a large diff. Mitigation: do it incrementally, one domain at a time, keeping tests green after each domain.
