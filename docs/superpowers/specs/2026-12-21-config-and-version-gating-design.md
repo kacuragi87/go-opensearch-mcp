@@ -64,9 +64,11 @@ Current: `Defaults → config.Load(path) → config.ApplyEnvStrict → applyFlag
 New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
 
 - `registerFlags` keeps `--config` and `--version` (restored per ruling; behavior
-  unchanged — the `changed["version"]` print-and-exit-0 path in Run stays, and it must
-  keep short-circuiting BEFORE loadConfig/Validate so bare `mcp-opensearch --version`
-  works with no config file, as today).
+  unchanged — the `changed["version"]` print-and-exit-0 path in Run stays). The
+  `--version` check must REMAIN BEFORE loadConfig/Validate and win over everything else
+  (maintainer clarification 2026-12-21): `--version` never starts the app and never loads
+  or validates the config — with `--config` present (valid, missing, or malformed) it still
+  just prints the version and exits 0.
 - Keep `changedFlags` (the `--version` check depends on it); delete `applyFlags`, the env
   pass, and the env warning plumbing.
 - Legacy hidden `--mode`/`--profile` are REMOVED (maintainer ruling 2026-12-21): the
@@ -103,7 +105,9 @@ New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
 - `internal/cli/run_test.go`: `runChild` currently passes an env map plus flags. Rework:
   children get a TOML temp file + `--config`; flag-based cases (transport/host/port/
   log-level) become TOML keys; the `--version` test STAYS (flag restored per ruling) and
-  `TestFlagSurface` keeps its version entry. The legacy-flags test
+  `TestFlagSurface` keeps its version entry. NEW test pins the precedence: `--version`
+  together with `--config <missing path>` → exit 0, version printed, NO config error
+  surfaces (maintainer clarification 2026-12-21). The legacy-flags test
   (`TestLegacyFlagsAcceptedAndWarned`) is deleted with the flags (ruling: remove).
 - `internal/mcpserver/transport_test.go`: calls `mcpserver.New(Config{...}, log, nil)`
   directly — no env/flags involved; unaffected by B (C adds a Config field; zero value =
