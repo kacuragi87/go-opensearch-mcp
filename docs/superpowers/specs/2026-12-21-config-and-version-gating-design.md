@@ -80,12 +80,13 @@ New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
 
 - `tests/e2e/e2e_test.go` SetupSuite: the server container currently receives env
   `OPENSEARCH_URL`/`MCP_TRANSPORT`/`MCP_HOST`/`MCP_PORT` (e2e_test.go:77-80). Replace with:
-  the harness writes a server TOML to a temp dir (`opensearch.url = "http://opensearch:9200"`,
-  `server.transport = "http"`, `server.host = "0.0.0.0"`, `server.port = 9200`,
-  `tools.enabled_categories` = the four populated categories for the 43-tool assertion),
-  copies it into the container (testcontainers copy-file API — verify exact call at
-  implementation), and passes command args `["--config", "<container path>"]` (the
-  Dockerfile ENTRYPOINT is the binary, so args flow to it). Delete the server container's
+  the harness writes a server TOML to a temp dir (`opensearch.url = ["http://opensearch:9200"]`
+  — the URL field is `[]string`, so the array spelling; `server.transport = "http"`,
+  `server.host = "0.0.0.0"`, `server.port = 9200`, `tools.enabled_categories` = the four
+  populated categories for the 43-tool assertion), injects it via testcontainers
+  `WithFiles(ContainerFile{...})` (testcontainers-go v0.45.0 copies after create, before
+  start — lifecycle.go:143-145, race-free), and passes `WithCmd(["--config", "<container path>"])`
+  (the Dockerfile ENTRYPOINT is the binary, so args flow to it). Delete the server container's
   `WithEnv`. The OpenSearch container's env is untouched (that config belongs to the
   OpenSearch image).
 - `internal/cli/run_test.go`: `runChild` currently passes an env map plus flags. Rework:
@@ -104,8 +105,15 @@ New: `Defaults → config.Load(path)` (when `--config` given) `→ Validate`.
   `OPENSEARCH_ALLOW_WRITE` alias docs, and the flags table.
 - Fold the parked item: `tests/README.md:20-22` and `tests/e2e/README.md:7-10` —
   "all four populated categories" → "all categories needed for the full catalog".
-- Amendment pointers (working agreement: fix the spec first — older specs document env
-  bindings as contracts this slice removes):
+- Amendment pointers (working agreement: fix the spec first — older specs document the
+  config surface this slice removes as live contracts; all four get a one-line pointer,
+  matching the existing `> **Superseded …**` marker convention):
+  - `docs/superpowers/specs/2026-11-23-webserver-design.md` — its Intent promises "the same
+    flag surface, precedence and exit-code contract", and it pins the `loadConfig(fs, lookup)`
+    seam; both die with B.1. (It already carries one Superseded marker for package layout.)
+  - `docs/superpowers/specs/2026-12-14-e2e-testcontainers-design.md` — specifies the server
+    container configured via `WithEnv({"OPENSEARCH_URL": …})` (lines 83-84), replaced by
+    B.3's TOML + `--config`.
   - `docs/superpowers/specs/2026-12-19-tools-agenticmemory-design.md` — the
     `OPENSEARCH_MEMORY_CONTAINER_ID` env binding (TOML `[tools.agentic_memory]
     memory_container_id` remains) gets a one-line amendment pointer.
@@ -135,8 +143,10 @@ nil client — a probe inside `New` would break it; in run.go the nil-client pat
   `process_tool_filter`, in the get_tools loop): nil version → specs unchanged (fail-open);
   otherwise drop specs whose `MinVersion` is non-zero and `version.Less(spec.MinVersion)`
   (existing `client.Version.Less`).
-- Drops are silent per tool (Python parity); an optional single info summary log with the
-  drop count in Register is allowed (Go-idiomatic; flagged for review).
+- Drops are silent per tool (Python parity); Register emits ONE info summary log with the
+  drop count via package-level `slog.Info` — matching the existing package-level slog
+  pattern in filter.go (slog.SetDefault is never called in this module, so — like today's
+  filter warnings — it goes to the default handler regardless of `log_level`; accepted).
 - `Register` signature grows to
   `Register(s *mcpgo.MCPServer, c *client.Client, cfg Config, onWriteBlocked func(string), version *client.Version)`.
   `mcpserver.New` passes `cfg.Version`.
@@ -146,9 +156,9 @@ nil client — a probe inside `New` would break it; in run.go the nil-client pat
 - `register_test.go`'s fake cluster answers version 2.19.0 (`newTestClient`). With the gate
   live: search_relevance (min 3.1/3.5) and agentic_memory (3.3) tools drop from registry
   tests. Resolution: bump the fake to 3.10.1 where full-catalog assertions live (matches
-  the e2e stand); add dedicated gate tests — fake 2.x → core_tools + PPLQuery present,
-  search/agentic absent (17 of 43); probe failure (fake erroring on `GET /`) → all 43 listed
-  (fail-open).
+  the e2e stand); add dedicated gate tests pinned to the EXISTING fake version 2.19.0 (in
+  [2.12, 3.1): core_tools 16 + PPLQuery present = 17 of 43 listed, search/agentic absent);
+  probe failure (fake erroring on `GET /`) → all 43 listed (fail-open).
 - e2e (OpenSearch 3.10.1): every tool compatible → 43 unchanged.
 - transport_test: nil client + zero `Config.Version` → gate skipped → counts unchanged.
 
