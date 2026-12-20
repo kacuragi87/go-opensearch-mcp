@@ -4,10 +4,11 @@ The e2e tests run against a real OpenSearch cluster via testcontainers.
 
 ## Tool visibility
 
-The default policy serves only the 16 `core_tools` tools, so the suite starts
-the server with `OPENSEARCH_ENABLED_CATEGORIES` set to all four populated
-categories (`core_tools`, `search_relevance`, `agentic_memory`,
-`observability`). `TestListTools` then asserts the full 43-tool catalog.
+The server container is configured with a TOML file copied into it and loaded
+via `--config`. The default policy serves only the 16 `core_tools` tools, so
+the config enables all four populated categories (`core_tools`,
+`search_relevance`, `agentic_memory`, `observability`). `TestListTools` then
+asserts the full 43-tool catalog.
 
 ## Coverage limitations
 

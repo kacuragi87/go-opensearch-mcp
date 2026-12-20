@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -68,22 +70,37 @@ func (s *E2ESuite) SetupSuite() {
 	s.Require().NoError(err, "opensearch endpoint")
 	seedDevIndex(s.T(), osURL, "../../tests/testdata/registry-servers.csv")
 
-	// Server container — built from the repo's Dockerfile.
+	// Server container — built from the repo's Dockerfile. Configuration
+	// arrives as a TOML file loaded via --config: WithFiles copies it into
+	// the container after create, before start, and the Dockerfile has
+	// ENTRYPOINT and no CMD, so the WithCmd args reach the binary. The
+	// default policy serves only core_tools (16); the suite asserts the
+	// full 43-tool catalog, so enable all four populated categories.
+	configPath := filepath.Join(s.T().TempDir(), "mcp-config.toml")
+	configTOML := `[opensearch]
+url = ["http://opensearch:9200"]
+
+[server]
+transport = "http"
+host = "0.0.0.0"
+port = 9200
+
+[tools]
+enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "observability"]
+`
+	s.Require().NoError(os.WriteFile(configPath, []byte(configTOML), 0o644), "write server config")
+
 	srvC, err := testcontainers.Run(s.ctx, "",
 		testcontainers.WithDockerfile(testcontainers.FromDockerfile{
 			Context:   "../..",
 			KeepImage: true,
 		}),
-		testcontainers.WithEnv(map[string]string{
-			"OPENSEARCH_URL": "http://opensearch:9200",
-			"MCP_TRANSPORT":  "http",
-			"MCP_HOST":       "0.0.0.0",
-			"MCP_PORT":       "9200",
-			// The default policy serves only core_tools (16); the suite
-			// asserts the full 43-tool catalog, so enable all four
-			// populated categories.
-			"OPENSEARCH_ENABLED_CATEGORIES": "core_tools,search_relevance,agentic_memory,observability",
+		testcontainers.WithFiles(testcontainers.ContainerFile{
+			HostFilePath:      configPath,
+			ContainerFilePath: "/etc/mcp-opensearch/config.toml",
+			FileMode:          0o644,
 		}),
+		testcontainers.WithCmd("--config", "/etc/mcp-opensearch/config.toml"),
 		testcontainers.WithExposedPorts("9200"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/health/liveness").WithPort("9200").WithStartupTimeout(120*time.Second)),
 		network.WithNetwork([]string{"mcp-server"}, nw),
