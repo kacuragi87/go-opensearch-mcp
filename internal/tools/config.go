@@ -11,14 +11,17 @@ import (
 type Config struct {
 	// EnabledCategories is a pointer because "unset" means core_tools while an
 	// explicit empty list means "no categories at all".
-	EnabledCategories  *[]string           `toml:"enabled_categories"`
-	DisabledCategories []string            `toml:"disabled_categories"`
-	EnabledTools       []string            `toml:"enabled_tools"`
-	DisabledTools      []string            `toml:"disabled_tools"`
-	EnabledToolsRegex  []string            `toml:"enabled_tools_regex"`
-	DisabledToolsRegex []string            `toml:"disabled_tools_regex"`
-	AllowWrite         bool                `toml:"allow_write"`
-	Categories         map[string]Category `toml:"categories"`
+	EnabledCategories  *[]string `toml:"enabled_categories"`
+	DisabledCategories []string  `toml:"disabled_categories"`
+	EnabledTools       []string  `toml:"enabled_tools"`
+	DisabledTools      []string  `toml:"disabled_tools"`
+	EnabledToolsRegex  []string  `toml:"enabled_tools_regex"`
+	DisabledToolsRegex []string  `toml:"disabled_tools_regex"`
+	AllowWrite         bool      `toml:"allow_write"`
+	// AllowWriteCategories names categories whose tools survive the write
+	// filter even when allow_write is false (Python allow_write_categories).
+	AllowWriteCategories []string            `toml:"allow_write_categories"`
+	Categories           map[string]Category `toml:"categories"`
 	// Indices carries the indices-domain tool configuration (per-tool blocks
 	// mapped from TOML).
 	Indices indices.Config `toml:"indices"`
