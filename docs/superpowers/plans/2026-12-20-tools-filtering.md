@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - Go 1.27, module `github.com/kacuragi87/go-opensearch-mcp`
+- **References**: the Python implementation lives in `refs/opensearch-mcp-server-py` (read-only input; key file `src/tools/tool_filter.py`, tool registry in `src/tools/tools.py`). Go module cache with all third-party libraries (mcp-go, etc.) is in `~/go/pkg/mod` (`go env GOMODCACHE`) — do NOT search the filesystem for libraries, they are there.
 - mcp-go v1.5.0: `mcp.Tool.Meta` supports `_meta` fields via `AdditionalFields`
 - All 43 tools have exported `ToolName` constants (e.g., `indices.ToolNameListIndex`)
 - `WriteBlocked` helper exists in `opensearch_client/errors.go` (line 161), returns `*Error` with message `"write_blocked: %s is a write method and allow_write is false"`
