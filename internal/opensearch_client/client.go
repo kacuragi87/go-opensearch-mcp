@@ -121,9 +121,9 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 			DisableRetry: true,
 			// timeout bounds a single request.
 			RequestTimeout: cfg.Timeout,
-			// Explicit false, not nil: with nil the SDK reads its own router
-			// setting from the environment and starts node discovery on its
-			// own. Discovery is not wired yet (see
+			// Explicit false, not nil: with nil the SDK inherits
+			// OPENSEARCH_GO_ROUTER from the environment and starts node
+			// discovery on its own. Discovery is not wired yet (see
 			// DiscoverNodes above), so it stays pinned off.
 			DiscoverNodesOnStart: &noDiscovery,
 			// The SDK calls Logger.LogRoundTrip on every HTTP request (success
