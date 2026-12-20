@@ -211,7 +211,7 @@ func TestConfigLoadedRecordsTheRegistrySize(t *testing.T) {
 
 // TestStartupFailedRecordsTheError pins the third event. It asserts the level and
 // the event_type, not just the text: a startup failure logged at info level would
-// vanish under the `--log-level error` this project recommends for production,
+// vanish under the error log level this project recommends for production,
 // which is exactly when it matters.
 func TestStartupFailedRecordsTheError(t *testing.T) {
 	var buf bytes.Buffer

@@ -20,7 +20,7 @@ func toolSearchAgenticMemory() mcp.Tool {
 	return mcp.NewTool(ToolNameSearchAgenticMemory,
 		mcp.WithDescription("Search for agentic memories using an OpenSearch query DSL."),
 		mcp.WithString("memory_container_id",
-			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID) is used."),
+			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id) is used."),
 		),
 		mcp.WithString("type",
 			mcp.Description("The memory type. Valid values are sessions, working, long-term, and history."),

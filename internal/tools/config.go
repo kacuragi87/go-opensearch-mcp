@@ -6,8 +6,8 @@ import (
 )
 
 // Config is the tool-visibility policy: which tools exist for a given deployment.
-// The filters are separate slices rather than one struct so that TOML and env can
-// each set a single one without disturbing the rest.
+// The filters are separate slices rather than one struct so that each key sets a
+// single filter without disturbing the rest.
 type Config struct {
 	// EnabledCategories is a pointer because "unset" means core_tools while an
 	// explicit empty list means "no categories at all".

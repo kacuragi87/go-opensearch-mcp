@@ -13,13 +13,13 @@ const ToolNameGetAgenticMemory = "GetAgenticMemoryTool"
 
 // toolGetAgenticMemory builds the tool definition. The schema mirrors Python's
 // GetAgenticMemoryArgs: type (required, all four values), id (required) and
-// memory_container_id (optional — the injection contract lets config/env fill
-// it).
+// memory_container_id (optional — the injection contract lets the config file
+// fill it).
 func toolGetAgenticMemory() mcp.Tool {
 	return mcp.NewTool(ToolNameGetAgenticMemory,
 		mcp.WithDescription("Retrieve a specific memory by its type and ID."),
 		mcp.WithString("memory_container_id",
-			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID) is used."),
+			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id) is used."),
 		),
 		mcp.WithString("type",
 			mcp.Description("The memory type. Valid values are sessions, working, long-term, and history."),

@@ -121,8 +121,8 @@ func (c Config) validateTools() error {
 	}
 
 	// An empty or invalid pattern is worse than an empty tool name: the empty
-	// pattern matches every tool, so one trailing comma in
-	// OPENSEARCH_DISABLED_TOOLS_REGEX would disable the whole registry, and in the
+	// pattern matches every tool, so one empty entry in
+	// tools.disabled_tools_regex would disable the whole registry, and in the
 	// enabled variant it would expose every write tool. Both fail here rather than
 	// silently changing the tool set at startup.
 	for _, field := range []struct {

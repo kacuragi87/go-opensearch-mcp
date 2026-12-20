@@ -9,8 +9,8 @@ import (
 
 // resolveContainerID applies the reference's injection contract: the
 // memory_container_id call argument wins when present and non-empty; else the
-// configured value fills in; else an error naming the argument and both
-// settings.
+// configured value fills in; else an error naming the argument and the config
+// key.
 func resolveContainerID(tcr mcp.CallToolRequest, cfg Config) (string, error) {
 	raw, ok, err := rawField(tcr, "memory_container_id")
 	if err != nil {
@@ -28,7 +28,7 @@ func resolveContainerID(tcr mcp.CallToolRequest, cfg Config) (string, error) {
 	if cfg.MemoryContainerID != "" {
 		return cfg.MemoryContainerID, nil
 	}
-	return "", errors.New("memory_container_id is required: pass it as a tool argument or set tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID")
+	return "", errors.New("memory_container_id is required: pass it as a tool argument or set tools.agentic_memory.memory_container_id")
 }
 
 // rawField extracts one argument from the raw envelope (the bodyBytes pattern

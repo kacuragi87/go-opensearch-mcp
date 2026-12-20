@@ -5,7 +5,7 @@
 // layer may take a *slog.Logger without pulling the rest of the program with it.
 // That is also why the logger is a parameter of the event helpers rather than a
 // package-level value — the caller owns the writer and the level, and there is no
-// second place where either could disagree with the flags.
+// second place where either could disagree with the config.
 package logging
 
 import (
@@ -16,20 +16,16 @@ import (
 
 // New builds the logger from the two settings that exist in the config:
 // `server.log_level` and `server.log_format`. A nil w means the process's
-// stderr, the same convention mcpserver.Deps.In/Out use, so production wiring
-// stays implicit while a test passes a *bytes.Buffer.
+// stderr — the convention a test uses when there is no command to ask for a
+// writer; the production call site passes os.Stderr explicitly.
 //
-// There is deliberately no second constructor. TestRunServerWarningsPrecedeValidation
-// reads the warning out of cmd.ErrOrStderr(); a logger hard-wired to os.Stderr
-// would write past that buffer, so the writer has to be a parameter even though
-// the production call site could have used the default.
+// There is deliberately no second constructor: the writer has to be a
+// parameter so a test can capture records in a *bytes.Buffer, and a logger
+// hard-wired to os.Stderr would write past that buffer.
 //
-// An unknown level or format falls back to info/text instead of failing. That
-// fallback is reachable, not defensive: runServer builds this logger *before*
-// cfg.Validate, so --log-level verbose emits the env warnings at info and only
-// then exits 2 with the validation error. Logging the warnings at all is worth
-// more than refusing to log them because the level was misspelled, and it keeps
-// the ordering promise (warnings precede the error) intact for that case too.
+// An unknown level or format falls back to info/text instead of failing: Run
+// builds this logger *before* cfg.Validate, so config input must never make
+// construction fail — Validate is the one place that reports a mistake.
 func New(w io.Writer, level, format string) *slog.Logger {
 	if w == nil {
 		w = os.Stderr

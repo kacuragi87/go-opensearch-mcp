@@ -20,7 +20,7 @@ func toolAddAgenticMemories() mcp.Tool {
 	return mcp.NewTool(ToolNameAddAgenticMemories,
 		mcp.WithDescription("Add an agentic memory to a memory container."),
 		mcp.WithString("memory_container_id",
-			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID) is used."),
+			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id) is used."),
 		),
 		mcp.WithString("payload_type",
 			mcp.Description("The type of payload. Valid values are conversational or data."),

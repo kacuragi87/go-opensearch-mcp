@@ -54,7 +54,6 @@ func TestResolveContainerIDMissing(t *testing.T) {
 	for _, want := range []string{
 		"memory_container_id",
 		"tools.agentic_memory.memory_container_id",
-		"OPENSEARCH_MEMORY_CONTAINER_ID",
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not mention %q", err.Error(), want)

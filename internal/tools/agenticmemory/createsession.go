@@ -13,12 +13,12 @@ const ToolNameCreateAgenticMemorySession = "CreateAgenticMemorySessionTool"
 // toolCreateAgenticMemorySession builds the tool definition. The schema mirrors
 // Python's CreateAgenticMemorySessionArgs: session_id, summary (strings),
 // metadata, namespace (objects) — all optional. memory_container_id is optional
-// here because the injection contract lets config/env fill it.
+// here because the injection contract lets the config file fill it.
 func toolCreateAgenticMemorySession() mcp.Tool {
 	return mcp.NewTool(ToolNameCreateAgenticMemorySession,
 		mcp.WithDescription("Create a new session in a memory container."),
 		mcp.WithString("memory_container_id",
-			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID) is used."),
+			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id) is used."),
 		),
 		mcp.WithString("session_id",
 			mcp.Description("A custom session ID. If provided, this ID is used for the session. If not provided, a random ID is generated."),

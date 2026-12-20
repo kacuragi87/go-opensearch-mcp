@@ -31,7 +31,7 @@ func toolUpdateAgenticMemory() mcp.Tool {
 	return mcp.NewTool(ToolNameUpdateAgenticMemory,
 		mcp.WithDescription("Update a specific memory by its type and ID."),
 		mcp.WithString("memory_container_id",
-			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id / OPENSEARCH_MEMORY_CONTAINER_ID) is used."),
+			mcp.Description("The ID of the memory container. When omitted, the configured default (tools.agentic_memory.memory_container_id) is used."),
 		),
 		mcp.WithString("type",
 			mcp.Description("The memory type. Valid values are sessions, working, and long-term. Note that history memory cannot be updated."),

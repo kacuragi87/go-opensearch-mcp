@@ -204,9 +204,8 @@ func TestValidatePortRangeOnlyForHTTP(t *testing.T) {
 	}
 }
 
-// TestValidateRejectsEmptyToolNames keeps a trailing comma in
-// OPENSEARCH_ENABLED_TOOLS from producing a filter entry that matches nothing and
-// silently hides tools.
+// TestValidateRejectsEmptyToolNames keeps an empty entry in the tool lists from
+// producing a filter entry that matches nothing and silently hides tools.
 func TestValidateRejectsEmptyToolNames(t *testing.T) {
 	for _, field := range []string{"enabled", "disabled"} {
 		t.Run(field, func(t *testing.T) {
