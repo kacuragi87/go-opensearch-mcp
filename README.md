@@ -28,9 +28,93 @@ Built-in categories: `core_tools` (16), `search_relevance` (19),
 `agentic_memory` (7), `observability` (1: PPLQueryTool), `analytics` (1:
 PPLQueryTool — the observability ∪ skills superset), plus `skills`, which is
 empty in this port (LogPatternAnalysisTool is not ported). Deployments can
-add user-defined categories with `[tools.categories]` or
-`OPENSEARCH_TOOL_CATEGORIES`; built-in names are reserved — startup rejects
-a user category that shadows one.
+add user-defined categories with `[tools.categories.<name>]` tables;
+built-in names are reserved — startup rejects a user category that shadows
+one.
+
+## Configuration
+
+The server is configured by a TOML file and reads no environment variables.
+The flag surface is `--config` and `--version`, plus the flag package's
+automatic `-h`/`--help`:
+
+- `--config <path>` — the TOML configuration file.
+- `--version` — print `mcp-opensearch <version> (<go version>)` and exit 0.
+  It wins over everything: the version prints even when `--config` names a
+  missing or malformed file, without loading or validating the config.
+- `-h`/`--help` — print the usage text and exit 0.
+
+Exit codes: 0 for a normal run or signal shutdown, 1 for a runtime failure,
+2 for a usage or configuration error.
+
+The config chain is **Defaults → TOML file (`--config`) → Validate**: the
+file is decoded over the built-in defaults, so it lists only what differs
+from a working server, and unknown keys are rejected at decode. Without
+`--config` the defaults alone are used — and the defaults name no OpenSearch
+URL, so a bare run fails validation with:
+
+```text
+opensearch.url is required: set at least one node URL, for example https://localhost:9200
+```
+
+For deployments migrating from the Python server, that error is the only
+migration signal: the Python server's environment variables are silently
+ignored — no deprecation warning exists. Every setting belongs in the TOML
+file.
+
+### TOML structure
+
+```toml
+[opensearch]
+url = ["https://localhost:9200"]  # required; an array of node URLs
+# username = "admin"              # optional cluster credentials
+# password = "secret"
+# ssl_verify = true               # default true; ca_cert_path for a private CA
+# timeout = "30s"                 # per-request timeout; default 30s
+
+[server]
+transport = "http"   # "stdio" (default) or "http"
+host = "0.0.0.0"     # http only; interface to bind (default 127.0.0.1)
+port = 9200          # http only; 1-65535 (default 9900)
+log_level = "info"   # debug | info | warn | error
+log_format = "text"  # text | json
+
+[tools]
+# Tool-visibility policy — see Tool filtering below
+allow_write = true
+enabled_categories = ["core_tools"]
+
+[tools.agentic_memory]
+memory_container_id = "..."  # used when an agentic-memory call passes none
+
+[tools.categories.finops]
+tools = ["GenericOpenSearchApiTool"]
+```
+
+### Running with Docker
+
+The image's entrypoint is the binary, so a deployment is a mounted config
+file plus `--config`:
+
+```bash
+docker build -t mcp-opensearch .
+
+docker run --rm -p 9200:9200 \
+  -v "$PWD/config.toml:/etc/mcp-opensearch/config.toml:ro" \
+  mcp-opensearch --config /etc/mcp-opensearch/config.toml
+```
+
+with an HTTP-serving `config.toml`:
+
+```toml
+[opensearch]
+url = ["http://opensearch:9200"]
+
+[server]
+transport = "http"
+host = "0.0.0.0"
+port = 9200
+```
 
 ## Tool filtering
 
@@ -91,21 +175,6 @@ disabled_tools_regex = ["SearchJudgments.*"]
 [tools.categories.finops]
 tools = ["GenericOpenSearchApiTool"]
 ```
-
-Environment variables (comma-separated lists; env replaces the file value
-wholesale, never extends it):
-
-| TOML key | Env var |
-|----------|---------|
-| `allow_write` | `OPENSEARCH_SETTINGS_ALLOW_WRITE` (alias `OPENSEARCH_ALLOW_WRITE`; the long form wins when both are set) |
-| `allow_write_categories` | `OPENSEARCH_SETTINGS_ALLOW_WRITE_CATEGORIES` |
-| `enabled_tools` | `OPENSEARCH_ENABLED_TOOLS` |
-| `disabled_tools` | `OPENSEARCH_DISABLED_TOOLS` |
-| `enabled_tools_regex` | `OPENSEARCH_ENABLED_TOOLS_REGEX` |
-| `disabled_tools_regex` | `OPENSEARCH_DISABLED_TOOLS_REGEX` |
-| `enabled_categories` | `OPENSEARCH_ENABLED_CATEGORIES` |
-| `disabled_categories` | `OPENSEARCH_DISABLED_CATEGORIES` |
-| `categories` | `OPENSEARCH_TOOL_CATEGORIES` (JSON object, e.g. `'{"finops": ["GenericOpenSearchApiTool"]}'`) |
 
 ## Known limitations
 

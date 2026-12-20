@@ -235,6 +235,9 @@ func NewGenericOpenSearchAPI(c *client.Client, allowWrite bool, onWriteBlocked f
 
 ### 7. Config changes
 
+> **Superseded (2026-12-21):** the env binding in this section is removed
+> (`2026-12-21-config-and-version-gating-design.md`); the TOML keys remain.
+
 Add to `internal/tools/config.go`:
 
 ```go

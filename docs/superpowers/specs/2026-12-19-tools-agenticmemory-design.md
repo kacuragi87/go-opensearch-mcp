@@ -20,6 +20,11 @@ was written when the family had no Go counterpart; it is an open-ended
 `OPENSEARCH_MEMORY_CONTAINER_ID` a real, applied key — the family rule stays
 for every other `OPENSEARCH_MEMORY_*` name.
 
+> **Superseded (2026-12-21):** the `OPENSEARCH_MEMORY_CONTAINER_ID` env
+> binding is removed (`2026-12-21-config-and-version-gating-design.md`) —
+> the TOML `[tools.agentic_memory] memory_container_id` key remains the
+> only configuration path.
+
 ## Goals
 
 - Port all seven tools with parity to the Python reference for schemas,

@@ -17,10 +17,10 @@ Requires Docker. The test suite:
 5. Exercises the registered tools (43 total) through the MCP client
 
 The default policy serves only the 16 `core_tools` tools, so the suite starts
-the server container with `OPENSEARCH_ENABLED_CATEGORIES` set to all four
-populated categories (`core_tools`, `search_relevance`, `agentic_memory`,
-`observability`) — that is what makes `TestListTools`' full 43-tool assertion
-valid.
+the server container with a TOML file (loaded via `--config`) enabling all
+categories needed for the full catalog (`core_tools`, `search_relevance`,
+`agentic_memory`, `observability`) — that is what makes `TestListTools`'
+full 43-tool assertion valid.
 
 ## Coverage
 
@@ -54,7 +54,8 @@ against a cluster with these plugins enabled is recommended for full coverage.
 ## Why no integration tests?
 
 Previously, integration tests (`internal/tools/*/integration_test.go`) verified
-tool handlers directly against a real cluster, gated on `IT_OPENSEARCH_URL`.
+tool handlers directly against a real cluster, gated on an environment
+variable naming the cluster to test against.
 
 These were removed because:
 - **E2E tests already cover the same tools** through the full MCP wire

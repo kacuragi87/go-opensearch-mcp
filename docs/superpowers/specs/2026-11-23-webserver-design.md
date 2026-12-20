@@ -20,6 +20,11 @@ heavier than it needs to be. This design:
 > per-domain packages under `internal/tools/`. Behaviour contracts (ListIndexTool
 > branches, fanout, fallback note) remain authoritative.
 
+> **Superseded (2026-12-21):** the flag surface, precedence chain and
+> exit-code contract above, and the `loadConfig(fs, lookup)` seam below —
+> removed by `2026-12-21-config-and-version-gating-design.md` (config =
+> TOML + `--config`/`--version` only; no env layer).
+
 ## Current state (the builder must know this)
 
 The tree is mid-refactor and does not compile:

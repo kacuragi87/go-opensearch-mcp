@@ -75,6 +75,11 @@ The image is built by testcontainers (`WithDockerfile`), not by a separate
 
 ### Testcontainers network
 
+> **Superseded (2026-12-21):** the server container's `WithEnv` configuration
+> below is replaced by a TOML file injected via `WithFiles` + `--config`
+> (`2026-12-21-config-and-version-gating-design.md`). The OpenSearch
+> container's env is untouched — that config belongs to the OpenSearch image.
+
 - One Docker network created via `network.New(ctx)` (testcontainers-go).
 - OpenSearch container: `Run(ctx, "opensearchproject/opensearch:2.19.0", WithEnv(...),
   WithExposedPorts("9200"), WithWaitStrategy(wait.ForHTTP("/")),
