@@ -215,6 +215,111 @@ func TestHTTPTransportServesMetricsEndToEnd(t *testing.T) {
 	}
 }
 
+// TestHTTPTransportWriteBlockedCounterEndToEnd pins the write-block counter's
+// whole chain: mcpserver.New builds the callback that counts into THIS
+// server's metric set, tools.Register threads it to the GenericApi gate, the
+// gate fires it on a blocked POST, and the counter appears at /metrics on the
+// same listener. A callback built but never wired — or wired into a different
+// server's set — passes every unit-level assertion and fails only here.
+func TestHTTPTransportWriteBlockedCounterEndToEnd(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	// AllowWrite:false with core_tools enabled: GenericApi registers (it is a
+	// read in the registry) and its runtime gate blocks POST. The nil client
+	// is safe: the blocked path returns before the handler touches the
+	// cluster.
+	categories := []string{"core_tools"}
+	cfg := Config{
+		Transport: "http",
+		Host:      "127.0.0.1",
+		Port:      portOf(t, addr),
+		Tools:     tools.Config{AllowWrite: false, EnabledCategories: &categories},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- New(cfg, logging.New(nil, "error", "text"), nil).Run(ctx) }()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	base := "http://" + addr
+
+	waitFor(t, 2*time.Second, func() bool {
+		resp, err := client.Get(base + "/health/readiness")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+
+	// initialize, then the blocked call. The rejection must be a tool-level
+	// error result (isError true), never a JSON-RPC error: that is the shape
+	// the is_error metric contract depends on.
+	initialize := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`
+	resp, err := client.Post(base+"/mcp", "application/json", strings.NewReader(initialize))
+	if err != nil {
+		t.Fatalf("post initialize: %v", err)
+	}
+	resp.Body.Close()
+
+	call := `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"GenericOpenSearchApiTool","arguments":{"path":"/x","method":"POST"}}}`
+	callResp, err := client.Post(base+"/mcp", "application/json", strings.NewReader(call))
+	if err != nil {
+		t.Fatalf("post tools/call: %v", err)
+	}
+	var frame struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(callResp.Body).Decode(&frame); err != nil {
+		t.Fatalf("decode tools/call response: %v", err)
+	}
+	callResp.Body.Close()
+	if !frame.Result.IsError {
+		t.Fatalf("blocked POST did not produce a tool error result: %+v", frame)
+	}
+	if len(frame.Result.Content) == 0 || !strings.Contains(frame.Result.Content[0].Text, "write_blocked") {
+		t.Errorf("tool error text = %+v; want it to name write_blocked", frame.Result.Content)
+	}
+
+	// The counter must appear on the SAME listener, at count 1: one blocked
+	// call is exactly one increment of the server's own metric set.
+	resp, err = client.Get(base + "/metrics")
+	if err != nil {
+		t.Fatalf("get /metrics: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read /metrics: %v", err)
+	}
+	if !strings.Contains(string(body), `mcp_opensearch_write_blocked_total{method="POST"} 1`) {
+		t.Errorf("/metrics does not contain the write-blocked counter:\n%s", body)
+	}
+
+	tr.CloseIdleConnections()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not shut down after cancel")
+	}
+}
+
 // TestHTTPTransportReportsPortConflict pins "bind before ready": with the port
 // already taken, Run must fail rather than serve a 503 behind a process that
 // looks alive. The listener stays open for the duration, which is the whole

@@ -72,6 +72,21 @@ func TestCounterNamesUnchanged(t *testing.T) {
 	}
 }
 
+// TestWriteBlockedCounterExposition pins the write-block counter's contract:
+// the label string mcpserver.New's write-block callback builds must render in
+// the /metrics body exactly as dashboards query it. This counter is the one
+// counter NOT fed by the hooks below — the test calls Count with the same
+// string server.go builds, so a change to either side breaks this.
+func TestWriteBlockedCounterExposition(t *testing.T) {
+	m := metrics.New()
+	m.Count(`mcp_opensearch_write_blocked_total{method="POST"}`)
+
+	body := bodyOf(t, m)
+	if !strings.Contains(body, `mcp_opensearch_write_blocked_total{method="POST"} 1`) {
+		t.Errorf("body does not contain the write-blocked counter:\n%s", body)
+	}
+}
+
 // TestLabelValuesAreSanitised pins the injection guard: a clientInfo.name or
 // error text containing a quote or newline must not forge labels or break the
 // exposition. The counter name and label shape are unchanged; only the value is

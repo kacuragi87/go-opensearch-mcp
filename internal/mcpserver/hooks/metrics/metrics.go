@@ -2,6 +2,25 @@
 // The counter names and label shapes are the contract: a rename here changes
 // what dashboards query. The package owns the hook wiring and the label
 // sanitisation, so internal/metrics stays free of mcp-go types.
+//
+// Counters fed by the hooks below:
+//
+//	mcp_opensearch_initialize_total{client_name,client_version}
+//	mcp_opensearch_list_tools_total
+//	mcp_opensearch_list_resources_total
+//	mcp_opensearch_list_prompts_total
+//	mcp_opensearch_call_tool_total{name,is_error}
+//	mcp_opensearch_get_prompt_total{name}
+//	mcp_opensearch_read_resource_total{uri}
+//	mcp_opensearch_error_total{method}
+//
+// Not fed here: mcp_opensearch_write_blocked_total{method} is the one counter
+// built outside this package. It is incremented by the write-block callback in
+// mcpserver.New, which tools.Register threads to the GenericApi runtime gate;
+// the gate calls the callback when it rejects POST/PUT/DELETE/PATCH under
+// allow_write=false. The domain never references metrics (package-owned-config
+// rule), and the gate only ever passes that closed set of methods, so the
+// label value needs no sanitisation.
 package metrics
 
 import (
