@@ -16,6 +16,12 @@ Requires Docker. The test suite:
 4. Runs a full MCP session over streamable HTTP
 5. Exercises the registered tools (43 total) through the MCP client
 
+The default policy serves only the 16 `core_tools` tools, so the suite starts
+the server container with `OPENSEARCH_ENABLED_CATEGORIES` set to all four
+populated categories (`core_tools`, `search_relevance`, `agentic_memory`,
+`observability`) — that is what makes `TestListTools`' full 43-tool assertion
+valid.
+
 ## Coverage
 
 - **Indices tools**: 8 tools (ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex)
