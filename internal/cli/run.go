@@ -80,8 +80,9 @@ func Run(ctx context.Context, args []string) int {
 	// and reads the certificate files, so a failure names the setting instead
 	// of surfacing as a dial error on the first request.
 	//
-	// New makes no request, so an unreachable cluster cannot fail or delay
-	// startup here; readiness is not gated on the cluster answering.
+	// New itself makes no request, so building the client cannot fail or delay
+	// startup on an unreachable cluster: the probe below is the first thing
+	// that touches the cluster.
 	c, err := client.New(cfg.OpenSearch, log)
 	if err != nil {
 		logging.StartupFailed(log, err)

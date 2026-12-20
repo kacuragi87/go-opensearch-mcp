@@ -94,18 +94,22 @@ func ParseVersion(s string) (Version, error) {
 // ClusterVersion returns the cluster version, probing `GET /` at most once for
 // the lifetime of the Client.
 //
-// The probe is lazy and shared. Lazy because startup must not depend on the
-// cluster: an unreachable cluster still has to produce a server whose tools can
-// report the real connection error, and New performs no request. Shared because
-// every tool call that needs a version would otherwise pay a round trip, which is
-// exactly the per-call `GET /` the Python version was criticised for.
+// The probe is lazy and shared. Lazy means New performs no request: the probe
+// runs on the first call instead, and that first call is the startup probe —
+// startup waits for this answer, and failure is fail-open, so an unreachable
+// cluster still starts and its tools report the real connection error on first
+// use. Shared because every tool call that needs a version would otherwise pay
+// a round trip, which is exactly the per-call `GET /` the Python version was
+// criticised for.
 //
-// A failure is cached as lastErr: waiters return it immediately rather than
-// becoming the next prober. A fresh arrival (no waiter) probes again, so a
-// cluster that recovers becomes usable without a restart. Concurrent callers
-// are served by one probe — versionWait is non-nil while a probe is in flight,
-// so later arrivals wait on the channel instead of probing in parallel.
-// This function returns the probe's real error; only CheckVersion is fail-open.
+// A failure is cached as lastErr and returned to every caller that arrives
+// after it: no later arrival probes again, so a cluster that recovers does not
+// become usable without a restart — after a failed startup probe, the per-call
+// CheckVersion gates stay fail-open for the lifetime of the process (the README
+// documents this for users). Concurrent callers are served by one probe —
+// versionWait is non-nil while a probe is in flight, so later arrivals wait on
+// the channel instead of probing in parallel. This function returns the probe's
+// real error; only CheckVersion is fail-open.
 func (c *Client) ClusterVersion(ctx context.Context) (Version, error) {
 	for {
 		c.versionMu.Lock()
@@ -123,9 +127,9 @@ func (c *Client) ClusterVersion(ctx context.Context) (Version, error) {
 			c.versionMu.Unlock()
 			select {
 			case <-wait:
-				// Re-read: the probe may have succeeded, or failed, in which case
-				// this caller becomes the next prober rather than returning a
-				// result nobody produced.
+				// Re-read: the probe has finished and published its result, so
+				// this caller returns that result — the cached version, or the
+				// cached error — rather than probing again.
 				continue
 			case <-ctx.Done():
 				return Version{}, NewError(ErrTimeout, 0, "version probe wait cancelled", ctx.Err())

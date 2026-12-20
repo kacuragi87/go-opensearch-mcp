@@ -33,8 +33,9 @@ const (
 // between a cheap lookup and one that is merely not slow yet.
 //
 // log must be a logger built by New; a nil *slog.Logger panics in every helper
-// here, and Deps.Log is always populated, so the precondition is stated rather
-// than checked on the hot path.
+// here, and the only production caller — the tool-call hook — receives the
+// logger Run built with New, so the precondition is stated rather than checked
+// on the hot path.
 func ToolCalled(log *slog.Logger, tool string, duration time.Duration, err error) {
 	attrs := []slog.Attr{
 		slog.String("event_type", eventToolCall),
@@ -64,9 +65,9 @@ func ConfigLoaded(log *slog.Logger, transport string, tools, categories int) {
 }
 
 // StartupFailed records a failure that stops the process before it can serve.
-// It is logged at error level even when the caller also returns the error for
-// fang to print: the styled line goes to the terminal, while this record is what
-// ends up in a collected log with the event_type the alerts key on.
+// It is logged at error level because no other output carries the failure: the
+// callers return exit code 1 without printing the error, so this record — with
+// the event_type the alerts key on — is what ends up in a collected log.
 //
 // err must be non-nil, and log must be a logger built by New. Unlike ToolCalled,
 // a nil error here is a programming mistake rather than a successful call: there
