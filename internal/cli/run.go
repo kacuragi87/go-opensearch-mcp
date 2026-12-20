@@ -91,6 +91,20 @@ func Run(ctx context.Context, args []string) int {
 	// including Run's own errors — must release the client's idle connections.
 	defer c.Close()
 
+	// The startup probe reads the cluster version once — the client caches the
+	// result, so the per-call checks cost no extra round trip. Failure is
+	// fail-open: the version gate is skipped and the full catalog is served,
+	// because an unreachable cluster must still start and its tools report
+	// the real connection error on first use. The probe is bounded by the
+	// client's configured request timeout (opensearch.timeout parity).
+	var version *client.Version
+	if v, err := c.ClusterVersion(ctx); err != nil {
+		log.Warn("could not determine OpenSearch version; version gating is skipped for this connection")
+	} else {
+		log.Info("Connected OpenSearch version: " + v.String())
+		version = &v
+	}
+
 	// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 	// channel, so any startup banner here would be protocol corruption.
 	//
@@ -107,6 +121,7 @@ func Run(ctx context.Context, args []string) int {
 		Host:      cfg.Server.Host,
 		Port:      cfg.Server.Port,
 		Tools:     cfg.Tools,
+		Version:   version,
 	}, log, c)
 	if err := srv.Run(ctx); err != nil {
 		logging.StartupFailed(log, err)

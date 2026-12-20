@@ -27,6 +27,10 @@ type Config struct {
 	// Tools carries the tool-visibility policy (overrides, per-tool limits)
 	// that tools.Register threads down to the domain packages.
 	Tools tools.Config
+	// Version is the cluster version the startup probe read; the
+	// registration-time gate drops tools whose MinVersion exceeds it. Nil —
+	// the probe failed or was never run — skips the gate (fail-open).
+	Version *client.Version
 }
 
 // Server is the whole web surface: the mcp-go server, the health probes, the
@@ -80,7 +84,7 @@ func New(cfg Config, log *slog.Logger, client *client.Client) *Server {
 	onWriteBlocked := func(method string) {
 		m.Count(fmt.Sprintf(`mcp_opensearch_write_blocked_total{method="%s"}`, method))
 	}
-	tools.Register(s, client, cfg.Tools, onWriteBlocked)
+	tools.Register(s, client, cfg.Tools, onWriteBlocked, cfg.Version)
 	return &Server{cfg: cfg, log: log, mcp: s, health: &Health{}, metrics: m}
 }
 

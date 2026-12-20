@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/agenticmemory"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/cluster"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/core"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/search"
@@ -57,6 +59,28 @@ func newTestClient(t *testing.T) *client.Client {
 	return c
 }
 
+// newVersionedTestClient is newTestClient with a GET / reply carrying the
+// given version: the fake's probe answer, kept in step with the version the
+// gate tests hand to Register so the scenario stays honest. Registry tests
+// never invoke a handler, so only the probe reply differs from the default.
+func newVersionedTestClient(t *testing.T, version string) *client.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/" {
+			_, _ = fmt.Fprintf(w, `{"version":{"number":%q,"distribution":"opensearch"}}`, version)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	return c
+}
+
 // TestRegistryDefaultFilter pins Review Focus 4: an explicit
 // {AllowWrite:true, EnabledCategories:[core_tools]} config — what the default
 // deployment resolves to — registers exactly the 16 core_tools. The length
@@ -64,7 +88,7 @@ func newTestClient(t *testing.T) *client.Client {
 func TestRegistryDefaultFilter(t *testing.T) {
 	s := mcpgo.NewMCPServer("test", "dev")
 	cats := []string{"core_tools"}
-	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &cats}, nil)
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &cats}, nil, nil)
 
 	listed := s.ListTools()
 	if len(listed) != 16 {
@@ -78,10 +102,11 @@ func TestRegistryDefaultFilter(t *testing.T) {
 }
 
 // TestRegistryAllCategories registers the full catalog: all four populated
-// categories yield all 43 tools.
+// categories yield all 43 tools. The fake cluster answers 3.10.1 and the gate
+// gets that version, so the happy path runs through the existing assertions.
 func TestRegistryAllCategories(t *testing.T) {
 	s := mcpgo.NewMCPServer("test", "dev")
-	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil)
+	tools.Register(s, newVersionedTestClient(t, "3.10.1"), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil, &v3101)
 
 	listed := s.ListTools()
 	if len(listed) != 43 {
@@ -102,7 +127,7 @@ func TestRegistryAllCategories(t *testing.T) {
 // the analytics superset stamps it because it resolves last.
 func TestRegistryCategoryStamping(t *testing.T) {
 	s := mcpgo.NewMCPServer("test", "dev")
-	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil)
+	tools.Register(s, newVersionedTestClient(t, "3.10.1"), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil, &v3101)
 
 	for name, want := range map[string]string{
 		indices.ToolNameListIndex:                        "core_tools",
@@ -131,7 +156,7 @@ func TestRegistryCategoryStamping(t *testing.T) {
 // write-only — its gate is runtime, in the handler.
 func TestRegistryWriteFilter(t *testing.T) {
 	s := mcpgo.NewMCPServer("test", "dev")
-	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: false, EnabledCategories: &allCategories}, nil)
+	tools.Register(s, newTestClient(t), tools.Config{AllowWrite: false, EnabledCategories: &allCategories}, nil, nil)
 
 	listed := s.ListTools()
 	if len(listed) != 27 {
@@ -161,7 +186,7 @@ func TestRegistryAllowWriteCategoriesExempt(t *testing.T) {
 		AllowWriteCategories: []string{"search_relevance"},
 		EnabledCategories:    &allCategories,
 	}
-	tools.Register(s, newTestClient(t), cfg, nil)
+	tools.Register(s, newTestClient(t), cfg, nil, nil)
 
 	listed := s.ListTools()
 	if len(listed) != 38 {
@@ -176,6 +201,93 @@ func TestRegistryAllowWriteCategoriesExempt(t *testing.T) {
 		if _, ok := listed[name]; ok {
 			t.Errorf("write-only %s registered despite AllowWrite:false", name)
 		}
+	}
+}
+
+// The cluster versions the gate tests probe against: 2.19.0 is the old
+// cluster (every search_relevance and agentic_memory tool drops), 3.10.1 the
+// current one (no catalog MinVersion exceeds it).
+var (
+	v219  = client.Version{Major: 2, Minor: 19, Patch: 0}
+	v3101 = client.Version{Major: 3, Minor: 10, Patch: 1}
+)
+
+// TestVersionGateOldCluster pins the gate against an old cluster: at 2.19.0
+// every tool with a higher MinVersion drops — all 19 search_relevance tools
+// (min 3.1.0/3.5.0) and all 7 agentic_memory tools (min 3.3.0) — leaving
+// exactly 17: the 16 core_tools (highest gate GetQueryInsightsTool at 2.12.0)
+// plus PPLQueryTool (min 2.0.0). The three zero-MinVersion tools
+// (IndexMappingTool, SearchIndexTool, ListClustersTool) never drop.
+func TestVersionGateOldCluster(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, newVersionedTestClient(t, "2.19.0"), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil, &v219)
+
+	listed := s.ListTools()
+	if len(listed) != 17 {
+		t.Fatalf("registered %d tools; want 17 (16 core_tools + PPLQueryTool at cluster 2.19.0)", len(listed))
+	}
+	for _, name := range tools.BuiltinCategoryTools["core_tools"] {
+		if _, ok := listed[name]; !ok {
+			t.Errorf("core_tools member %s not registered (MinVersion at or below 2.19.0)", name)
+		}
+	}
+	for _, names := range [][]string{
+		tools.BuiltinCategoryTools["search_relevance"],
+		tools.BuiltinCategoryTools["agentic_memory"],
+	} {
+		for _, name := range names {
+			if _, ok := listed[name]; ok {
+				t.Errorf("%s registered despite MinVersion above cluster 2.19.0", name)
+			}
+		}
+	}
+	for _, name := range []string{
+		indices.ToolNameIndexMapping, indices.ToolNameSearchIndex, cluster.ToolNameListClusters,
+	} {
+		if _, ok := listed[name]; !ok {
+			t.Errorf("zero-MinVersion tool %s dropped by the gate", name)
+		}
+	}
+	if _, ok := listed[core.ToolNamePPLQuery]; !ok {
+		t.Error("PPLQueryTool (MinVersion 2.0.0) not registered at cluster 2.19.0")
+	}
+}
+
+// TestVersionGateProbeFailure pins the fail-open path: when the startup probe
+// cannot read the version, Register receives nil and the gate is skipped —
+// the full catalog still registers and serves. The fake errors on every
+// request; the probe assertion below keeps the scenario honest.
+func TestVersionGateProbeFailure(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	}))
+	t.Cleanup(srv.Close)
+	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if _, err := c.ClusterVersion(context.Background()); err == nil {
+		t.Fatal("probe unexpectedly succeeded; the fake must fail GET /")
+	}
+
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, c, tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil, nil)
+
+	if listed := s.ListTools(); len(listed) != 43 {
+		t.Fatalf("registered %d tools; want 43 (fail-open: nil version skips the gate)", len(listed))
+	}
+}
+
+// TestVersionGateFullCatalog pins the happy path: every MinVersion in the
+// catalog is at most 3.5.0, so a 3.10.1 cluster drops nothing — all 43.
+func TestVersionGateFullCatalog(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	tools.Register(s, newVersionedTestClient(t, "3.10.1"), tools.Config{AllowWrite: true, EnabledCategories: &allCategories}, nil, &v3101)
+
+	if listed := s.ListTools(); len(listed) != 43 {
+		t.Fatalf("registered %d tools; want 43 (cluster 3.10.1, no MinVersion above it)", len(listed))
 	}
 }
 
@@ -215,7 +327,7 @@ func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 	}
 
 	s := mcpgo.NewMCPServer("test", "dev")
-	tools.Register(s, c, cfg, nil)
+	tools.Register(s, c, cfg, nil, nil)
 
 	tcr := mcp.CallToolRequest{}
 	tcr.Params.Name = indices.ToolNameSearchIndex

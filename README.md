@@ -157,6 +157,16 @@ server serves the 16 `core_tools` tools and permits writes.
 - An explicitly empty `enabled_categories` list means "no categories at all":
   zero tools are visible. Unset means the default `["core_tools"]`.
 
+### Version gate
+
+At startup the server probes the connected cluster's version once
+(`GET /`). A tool whose minimum supported version exceeds the probed
+version is dropped from the registry at registration, so it never
+appears in `tools/list` — the list reflects the cluster you are
+connected to. A probe that fails skips the gate entirely (fail-open):
+the full catalog is served, and each tool's per-call version check
+remains as defense (it too fail-opens while the version stays unknown).
+
 ### Configuration
 
 TOML `[tools]` block:

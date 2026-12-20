@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 )
 
 var builtinObservabilityTools = []string{"PPLQueryTool"}
@@ -108,6 +110,26 @@ func ApplyFilters(specs []ToolSpec, cfg Config) []ToolSpec {
 		specs = applyDisabledFilter(specs, cfg)
 	}
 	return specs
+}
+
+// applyVersionGate drops specs whose MinVersion exceeds the cluster version
+// (Python's registration-time list filter). A nil version — the startup probe
+// failed or was never run — returns the specs unchanged: fail-open, so an
+// unreachable cluster still serves the full catalog and the per-call
+// CheckVersion remains as defense. A zero MinVersion is no gate and the tool
+// never drops, however old the cluster.
+func applyVersionGate(specs []ToolSpec, version *client.Version) []ToolSpec {
+	if version == nil {
+		return specs
+	}
+	kept := make([]ToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		if spec.MinVersion != (client.Version{}) && version.Less(spec.MinVersion) {
+			continue
+		}
+		kept = append(kept, spec)
+	}
+	return kept
 }
 
 // applyWriteFilter drops write-only tools unless they bypass the filter or

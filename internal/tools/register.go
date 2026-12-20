@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"log/slog"
+
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/agenticmemory"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools/cluster"
@@ -13,15 +15,23 @@ import (
 
 // Register wires every tool this build ships into the server. The registry is
 // the one catalog: buildRegistry declares all 43 tools, ApplyFilters applies
-// the visibility policy, and each survivor gets its category stamped into the
-// tool's _meta via CategoryStamp (last-wins across BuiltinCategoryTools and
-// user categories) before the server takes it. This is the single call site
+// the visibility policy, the version gate drops tools the connected cluster
+// cannot run, and each survivor gets its category stamped into the tool's
+// _meta via CategoryStamp (last-wins across BuiltinCategoryTools and user
+// categories) before the server takes it. This is the single call site
 // mcpserver.New uses, so the tool list and the filtering policy have one home.
 // onWriteBlocked is the metric callback GenericApi's runtime write gate
 // invokes; nil is safe — counting the block is the caller's choice. cfg
-// carries the policy and each domain's typed configuration block.
-func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config, onWriteBlocked func(string)) {
-	for _, spec := range ApplyFilters(buildRegistry(c, cfg, onWriteBlocked), cfg) {
+// carries the policy and each domain's typed configuration block. version is
+// the probed cluster version; nil (probe failed) skips the gate — fail-open.
+func Register(s *mcpgo.MCPServer, c *client.Client, cfg Config, onWriteBlocked func(string), version *client.Version) {
+	filtered := ApplyFilters(buildRegistry(c, cfg, onWriteBlocked), cfg)
+	before := len(filtered)
+	filtered = applyVersionGate(filtered, version)
+	if dropped := before - len(filtered); dropped > 0 {
+		slog.Info("version gate: dropped tools below the cluster version", "dropped", dropped, "cluster", version.String())
+	}
+	for _, spec := range filtered {
 		tool, handler := spec.NewTool()
 		if category := CategoryStamp(spec.Name, cfg); category != "" {
 			if tool.Meta == nil {
