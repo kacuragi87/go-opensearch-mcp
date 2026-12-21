@@ -6,6 +6,12 @@
 [opensearch]
 ## REQUIRED. One or more node URLs.
 url = ["https://localhost:9200"]
+## Run a one-shot node discovery on start, refreshing the connection pool from
+## /_nodes/http (off by default).
+# discover_nodes_on_start = false
+## Re-run node discovery on this interval (Go duration string, e.g. "60s");
+## 0 (default) disables the recurring loop.
+# discover_nodes_interval = "0s"
 ## Basic-auth credentials (ignored when no_auth = true).
 # username = "admin"
 # password = "secret"
