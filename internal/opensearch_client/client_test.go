@@ -310,6 +310,31 @@ func TestDiscoverNodesIntervalRepeatsDiscovery(t *testing.T) {
 	}
 }
 
+// Discovery stays off even when OPENSEARCH_GO_ROUTER is truthy in the
+// environment, as long as the operator did not enable it: the SDK would
+// otherwise inherit on-start discovery from that variable. This pins the
+// explicit-false behaviour the previous pinned-off code had.
+func TestDiscoverNodesOffDespitesRouterEnv(t *testing.T) {
+	t.Setenv("OPENSEARCH_GO_ROUTER", "true")
+
+	var discoverHits int64
+	var mu sync.Mutex
+	srv := discoveryServer(t, &discoverHits, &mu)
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, nil)
+	if _, err := c.ListIndices(context.Background(), ""); err != nil {
+		t.Fatalf("ListIndices: %v", err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	h := discoverHits
+	mu.Unlock()
+	if h != 0 {
+		t.Errorf("server saw %d /_nodes/http requests; want 0 (discovery off despite OPENSEARCH_GO_ROUTER)", h)
+	}
+}
+
 // opensearch.timeout bounds a single request: RequestTimeout is the SDK's
 // per-attempt deadline, so a stalled server must end as a timeout too.
 func TestClientTimeoutIsATimeout(t *testing.T) {

@@ -145,14 +145,11 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Client, error) {
 		rt = &sizeLimitedTransport{base: transport, max: cfg.MaxResponseSize}
 	}
 
-	// DiscoverNodesOnStart is set only when the operator asked for it; leaving
-	// it nil otherwise lets the SDK keep its documented "unset" semantics
-	// (OPENSEARCH_GO_ROUTER inheritance) rather than forcing discovery off.
-	var discoverOnStart *bool
-	if cfg.DiscoverNodesOnStart {
-		t := true
-		discoverOnStart = &t
-	}
+	// DiscoverNodesOnStart is always set explicitly: true when the operator
+	// enabled it, false otherwise. Passing nil would let the SDK inherit
+	// on-start discovery from OPENSEARCH_GO_ROUTER in the environment, which
+	// the previous pinned-off code deliberately suppressed.
+	discoverOnStart := cfg.DiscoverNodesOnStart
 	api, err := opensearchapi.NewClient(opensearchapi.Config{
 		Client: opensearch.Config{
 			Addresses: cfg.URL,
@@ -163,8 +160,8 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Client, error) {
 			DisableRetry: true,
 			// timeout bounds a single request.
 			RequestTimeout: cfg.Timeout,
-			// One-shot discovery on start, when the operator enabled it.
-			DiscoverNodesOnStart: discoverOnStart,
+			// One-shot discovery on start, explicitly on or off.
+			DiscoverNodesOnStart: &discoverOnStart,
 			// Recurring discovery loop; 0 disables it.
 			DiscoverNodesInterval: cfg.DiscoverNodesInterval,
 			// Background operations (discovery, health checks) are bound to the
