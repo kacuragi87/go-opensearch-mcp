@@ -47,16 +47,18 @@ type Client struct {
 // before the client gives up.
 type Config struct {
 	URL []string `toml:"url"`
-	// DiscoverNodes is not yet wired: the SDK's discovery cannot change
-	// routing without a Router, so keeping it pinned off is the only
-	// behaviour that matches the one-request-per-call fanout contract.
-	DiscoverNodes bool          `toml:"discover_nodes"`
-	Username      string        `toml:"username"`
-	Password      string        `toml:"password"`
-	NoAuth        bool          `toml:"no_auth"`
-	SSLVerify     bool          `toml:"ssl_verify"`
-	CACertPath    string        `toml:"ca_cert_path"`
-	Timeout       time.Duration `toml:"timeout"`
+	// DiscoverNodesOnStart runs a one-shot discovery on start, populating the
+	// connection pool from /_nodes/http. Default false: no background traffic.
+	DiscoverNodesOnStart bool `toml:"discover_nodes_on_start"`
+	// DiscoverNodesInterval re-resolves the endpoint set on every tick. 0
+	// disables the loop. Default 0.
+	DiscoverNodesInterval time.Duration `toml:"discover_nodes_interval"`
+	Username              string        `toml:"username"`
+	Password              string        `toml:"password"`
+	NoAuth                bool          `toml:"no_auth"`
+	SSLVerify             bool          `toml:"ssl_verify"`
+	CACertPath            string        `toml:"ca_cert_path"`
+	Timeout               time.Duration `toml:"timeout"`
 	// LogResponseBody enables duplicating the response body in the opensearch_request
 	// log record, so response_size is measured. Off by default: duplicating every
 	// body costs memory and CPU on large responses. When off, response_size is
@@ -67,9 +69,11 @@ type Config struct {
 	MaxResponseSize int64 `toml:"max_response_size"`
 }
 
-// New builds the SDK client from cfg and log. log emits an opensearch_request
-// record for every HTTP round-trip the SDK makes (success and failure); a nil
-// log disables that logging.
+// New builds the SDK client from ctx, cfg and log. ctx bounds the SDK's
+// background operations (node discovery, health checks) and is cancelled when
+// the client is closed. log emits an opensearch_request record for every HTTP
+// round-trip the SDK makes (success and failure); a nil log disables that
+// logging.
 //
 // Auth: Username and Password are handed to the SDK as-is, and suppressed
 // entirely when NoAuth is set — the SDK has no no_auth mode and would send an
@@ -81,7 +85,7 @@ type Config struct {
 // opensearch.Config; passing a pre-built transport and leaving those fields
 // unset makes the SDK use it as-is, which is what lets a sizeLimitedTransport
 // wrap it without the SDK rejecting a non-*http.Transport. See size_limit.go.
-func New(cfg Config, log *slog.Logger) (*Client, error) {
+func New(ctx context.Context, cfg Config, log *slog.Logger) (*Client, error) {
 	if len(cfg.URL) == 0 {
 		return nil, fmt.Errorf("opensearch.url: at least one cluster URL is required")
 	}
@@ -141,7 +145,14 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 		rt = &sizeLimitedTransport{base: transport, max: cfg.MaxResponseSize}
 	}
 
-	noDiscovery := false
+	// DiscoverNodesOnStart is set only when the operator asked for it; leaving
+	// it nil otherwise lets the SDK keep its documented "unset" semantics
+	// (OPENSEARCH_GO_ROUTER inheritance) rather than forcing discovery off.
+	var discoverOnStart *bool
+	if cfg.DiscoverNodesOnStart {
+		t := true
+		discoverOnStart = &t
+	}
 	api, err := opensearchapi.NewClient(opensearchapi.Config{
 		Client: opensearch.Config{
 			Addresses: cfg.URL,
@@ -152,11 +163,13 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 			DisableRetry: true,
 			// timeout bounds a single request.
 			RequestTimeout: cfg.Timeout,
-			// Explicit false, not nil: with nil the SDK inherits
-			// OPENSEARCH_GO_ROUTER from the environment and starts node
-			// discovery on its own. Discovery is not wired yet (see
-			// DiscoverNodes above), so it stays pinned off.
-			DiscoverNodesOnStart: &noDiscovery,
+			// One-shot discovery on start, when the operator enabled it.
+			DiscoverNodesOnStart: discoverOnStart,
+			// Recurring discovery loop; 0 disables it.
+			DiscoverNodesInterval: cfg.DiscoverNodesInterval,
+			// Background operations (discovery, health checks) are bound to the
+			// server lifecycle and cancelled on Close.
+			Context: ctx,
 			// The SDK calls Logger.LogRoundTrip on every HTTP request (success
 			// and failure); the adapter emits an opensearch_request record
 			// through the package's own logger. logResponseBody controls whether

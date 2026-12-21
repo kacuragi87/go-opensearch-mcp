@@ -34,7 +34,7 @@ func newTestClient(t *testing.T, rawURL string, tweak func(*Config)) *Client {
 	if tweak != nil {
 		tweak(&cfg)
 	}
-	c, err := New(cfg, nil)
+	c, err := New(context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
