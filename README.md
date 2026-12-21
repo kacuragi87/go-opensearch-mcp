@@ -35,15 +35,15 @@ one.
 ## Configuration
 
 The server is configured by a TOML file and reads no environment variables.
-The flag surface is `--config` and `--version`, plus the flag package's
-automatic `-h`/`--help`:
+The flag surface is `--config` and `--version`, plus cobra's automatic
+`-h`/`--help`:
 
 - `--config <path>` — the TOML configuration file.
 - `--version` — print `mcp-opensearch <version> (<go version>)` and exit 0.
   It wins over the config: the version prints and exits 0 even when
   `--config` is present, missing or malformed, without loading or
-  validating the config. (`-h`/`--help` still outranks it — the flag
-  package answers help during parsing, before the short-circuit.)
+  validating the config. (`-h`/`--help` still outranks it — cobra answers
+  help during parsing, before the short-circuit.)
 - `-h`/`--help` — print the usage text and exit 0.
 
 Exit codes: 0 for a normal run or signal shutdown, 1 for a runtime failure,

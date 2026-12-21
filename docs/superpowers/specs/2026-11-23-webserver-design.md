@@ -196,6 +196,11 @@ func (m *Metrics) Count(name string)     // one counter: GetOrCreateCounter(name
 
 ### `internal/cli` (stdlib flag, no cobra, no fang)
 
+> **Superseded (2026-12-21):** the flag layer moved to cobra per the
+> `2026-12-21-cli-cobra-design.md` ruling — `--config`/`--version` and
+> cobra's automatic `-h`/`--help` only. `Run(ctx, args) int`, the 0/1/2
+> exit codes, and the child-process tests are unchanged.
+
 ```go
 func Run(ctx context.Context, args []string) int
 func loadConfig(fs *flag.FlagSet, lookup func(string) (string, bool)) (config.Config, []string, error)

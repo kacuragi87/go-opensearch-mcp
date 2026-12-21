@@ -3,9 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -17,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
+	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
 )
 
 // writeConfig puts a TOML document in the test's temp dir and returns its path.
@@ -33,17 +34,27 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-// parseFlags builds the flag surface from a command line, the way Run does
-// before loadConfig runs.
-func parseFlags(t *testing.T, args []string) *flag.FlagSet {
+// buildCommand builds the root command from args, the way Run does before
+// loadConfig runs. ParseFlags is the seam: parse only, never RunE, so a
+// missing --config file reaches the caller's assertion instead of running
+// the whole server flow. Single-dash forms become pflag shorthands, so
+// tests use the long form.
+func buildCommand(t *testing.T, args []string) *cobra.Command {
 	t.Helper()
-	fs := flag.NewFlagSet("mcp-opensearch", flag.ContinueOnError)
-	fs.SetOutput(io.Discard)
-	registerFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	cmd := newRootCommand()
+	if err := cmd.ParseFlags(args); err != nil {
 		t.Fatalf("parse %v: %v", args, err)
 	}
-	return fs
+	return cmd
+}
+
+// parseFlags builds the command, runs it, and loads the config it was
+// handed: the chain "parse --config, then resolve it" the production code
+// uses.
+func parseFlags(t *testing.T, args []string) (config.Config, error) {
+	t.Helper()
+	cmd := buildCommand(t, args)
+	return loadConfig(cmd)
 }
 
 // TestLoadConfigFileOverDefaults is the central contract in one place: the TOML
@@ -100,8 +111,7 @@ url = ["https://file-node:9200"]
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			fs := parseFlags(t, []string{"-config", writeConfig(t, tc.file)})
-			cfg, err := loadConfig(fs)
+			cfg, err := parseFlags(t, []string{"--config", writeConfig(t, tc.file)})
 			if err != nil {
 				t.Fatalf("loadConfig: %v", err)
 			}
@@ -127,7 +137,7 @@ type configSnapshot struct {
 // TestLoadConfigDefaultsWithoutFile pins the base layer: with no file, the
 // answer is Defaults().
 func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
-	cfg, err := loadConfig(parseFlags(t, nil))
+	cfg, err := parseFlags(t, nil)
 	if err != nil {
 		t.Fatalf("loadConfig: %v", err)
 	}
@@ -140,9 +150,7 @@ func TestLoadConfigDefaultsWithoutFile(t *testing.T) {
 // starting on defaults: the error must be a plain error (Run maps it to 2),
 // not a silent fall back.
 func TestLoadConfigMissingFileExitsTwo(t *testing.T) {
-	fs := parseFlags(t, []string{"-config", filepath.Join(t.TempDir(), "nope.toml")})
-
-	if _, err := loadConfig(fs); err == nil {
+	if _, err := parseFlags(t, []string{"--config", filepath.Join(t.TempDir(), "nope.toml")}); err == nil {
 		t.Fatal("loadConfig accepted a missing file")
 	}
 }
@@ -236,7 +244,7 @@ func closedPortURL(t *testing.T) string {
 }
 
 func TestVersionPrintsBuildVersion(t *testing.T) {
-	code, out, _ := runChild(t, nil, "", "-version")
+	code, out, _ := runChild(t, nil, "", "--version")
 	if code != 0 {
 		t.Errorf("exit code = %d; want 0", code)
 	}
@@ -259,6 +267,18 @@ func TestVersionWinsOverConfig(t *testing.T) {
 	}
 	if errOut != "" {
 		t.Errorf("stderr = %q; want empty (--version short-circuits before config load)", errOut)
+	}
+}
+
+// TestShortVersionFlagAccepted pins the maintainer ruling: cobra's default
+// -v shorthand stays valid alongside --version.
+func TestShortVersionFlagAccepted(t *testing.T) {
+	code, out, _ := runChild(t, nil, "", "-v")
+	if code != 0 {
+		t.Errorf("exit code = %d; want 0", code)
+	}
+	if !strings.Contains(out, "mcp-opensearch") {
+		t.Errorf("stdout = %q; want the version line", out)
 	}
 }
 
@@ -316,15 +336,15 @@ func TestEnvNoLongerRead(t *testing.T) {
 }
 
 // TestRemovedFlagsRejected pins the reduced flag surface: flags beyond
-// --config/--version are rejected by the flag package itself.
+// --config/--version are rejected by pflag, the flag engine cobra uses.
 func TestRemovedFlagsRejected(t *testing.T) {
 	code, _, errOut := runChild(t, nil,
 		`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n", "--transport", "stdio")
 	if code != 2 {
 		t.Errorf("exit code = %d; want 2", code)
 	}
-	if !strings.Contains(errOut, "flag provided but not defined") {
-		t.Errorf("stderr = %q; want the flag package's rejection of --transport", errOut)
+	if !strings.Contains(errOut, "unknown flag: --transport") {
+		t.Errorf("stderr = %q; want pflag's rejection of --transport", errOut)
 	}
 }
 
@@ -440,19 +460,19 @@ enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "obser
 }
 
 // TestFlagSurface proves every flag still parses: a renamed or dropped flag
-// would exit 2 with "not defined", which is the regression this pins.
+// would exit 2 with "unknown flag", which is the regression this pins.
 func TestFlagSurface(t *testing.T) {
 	tests := []struct {
 		name string
 		args []string
 	}{
-		{"config", []string{"-config", filepath.Join(t.TempDir(), "nope.toml")}},
-		{"version", []string{"-version"}},
+		{"config", []string{"--config", filepath.Join(t.TempDir(), "nope.toml")}},
+		{"version", []string{"--version"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			code, _, errOut := runChild(t, nil, "", tc.args...)
-			if code == 2 && strings.Contains(errOut, "not defined") {
+			if code == 2 && strings.Contains(errOut, "unknown flag") {
 				t.Errorf("flag %s did not parse: %q", tc.name, errOut)
 			}
 		})
@@ -544,19 +564,19 @@ url = [%q]
 	}
 }
 
-// TestHelpPrintsUsageAndExitsZero pins spec Decision 7: usage output is plain,
-// flag.PrintDefaults format, on stdout, exit 0. The flags this server does not
-// honour must not leak into it.
+// TestHelpPrintsUsageAndExitsZero pins spec Decision 7: usage output is
+// cobra's default usage format, on stdout, exit 0. The flags this server does
+// not honour must not leak into it.
 func TestHelpPrintsUsageAndExitsZero(t *testing.T) {
 	code, out, _ := runChild(t, nil, "", "-h")
 	if code != 0 {
 		t.Errorf("exit code = %d; want 0", code)
 	}
-	if !strings.Contains(out, "-config") {
-		t.Errorf("usage does not name -config:\n%s", out)
+	if !strings.Contains(out, "--config") {
+		t.Errorf("usage does not name --config:\n%s", out)
 	}
-	if !strings.Contains(out, "-version") {
-		t.Errorf("usage does not name -version:\n%s", out)
+	if !strings.Contains(out, "--version") {
+		t.Errorf("usage does not name --version:\n%s", out)
 	}
 	if strings.Contains(out, "transport") {
 		t.Errorf("usage leaks a removed flag:\n%s", out)
