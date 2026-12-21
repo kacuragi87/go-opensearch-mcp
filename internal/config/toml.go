@@ -110,5 +110,5 @@ type openSearchShadow struct {
 	CACertPath            string            `toml:"ca_cert_path"`
 	Timeout               tomlutil.Duration `toml:"timeout"`
 	LogResponseBody       bool              `toml:"log_response_body"`
-	MaxResponseSize int64             `toml:"max_response_size"`
+	MaxResponseSize       int64             `toml:"max_response_size"`
 }
