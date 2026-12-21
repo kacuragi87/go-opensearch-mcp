@@ -1,71 +1,71 @@
-# mcp-opensearch configuration example.
-# Copy to config.toml and edit. Every key below is optional unless marked
-# required; the values shown are the defaults. The server reads no environment
-# variables — this file is the only configuration path.
+## mcp-opensearch configuration example.
+## Copy to config.toml and edit. Every key below is optional unless marked
+## required; the values shown are the defaults. The server reads no environment
+## variables — this file is the only configuration path.
 
 [opensearch]
-# REQUIRED. One or more node URLs.
+## REQUIRED. One or more node URLs.
 url = ["https://localhost:9200"]
-# Basic-auth credentials (ignored when no_auth = true).
+## Basic-auth credentials (ignored when no_auth = true).
 # username = "admin"
 # password = "secret"
-# Connect without authentication (strips any userinfo from the URLs).
+## Connect without authentication (strips any userinfo from the URLs).
 # no_auth = false
-# Verify the cluster's TLS certificate (default true).
+## Verify the cluster's TLS certificate (default true).
 # ssl_verify = true
-# Path to a private CA certificate for a self-signed cluster.
+## Path to a private CA certificate for a self-signed cluster.
 # ca_cert_path = "/etc/ssl/certs/ca.crt"
-# Per-request timeout (Go duration string, e.g. "30s").
+## Per-request timeout (Go duration string, e.g. "30s").
 # timeout = "30s"
-# Cap the response body in bytes; 0 (default) means no cap. Oversized
-# responses fail as a too_large tool error.
+## Cap the response body in bytes; 0 (default) means no cap. Oversized
+## responses fail as a too_large tool error.
 # max_response_size = 0
-# Duplicate the response body in the opensearch_request log record so
-# response_size is measured (off by default).
+## Duplicate the response body in the opensearch_request log record so
+## response_size is measured (off by default).
 # log_response_body = false
 
 [server]
-# "stdio" (default) or "http".
+## "stdio" (default) or "http".
 # transport = "stdio"
-# Interface to bind (http only).
+## Interface to bind (http only).
 # host = "127.0.0.1"
-# Port to bind (http only, 1-65535).
+## Port to bind (http only, 1-65535).
 # port = 9900
-# Log level: debug | info | warn | error (default info).
+## Log level: debug | info | warn | error (default info).
 # log_level = "info"
-# Log format: text | json (default text).
+## Log format: text | json (default text).
 # log_format = "text"
 
 [tools]
-# Permit write operations (default true). When false, write-only tools are
-# dropped at registration and GenericOpenSearchApiTool rejects write methods.
+## Permit write operations (default true). When false, write-only tools are
+## dropped at registration and GenericOpenSearchApiTool rejects write methods.
 # allow_write = true
-# Categories whose tools are visible (default ["core_tools"]). An explicit
-# empty list means no categories are visible.
+## Categories whose tools are visible (default ["core_tools"]). An explicit
+## empty list means no categories are visible.
 # enabled_categories = ["core_tools"]
-# Categories to remove after the enabled filter.
+## Categories to remove after the enabled filter.
 # disabled_categories = []
-# Individual tools to keep (case-insensitive).
+## Individual tools to keep (case-insensitive).
 # enabled_tools = []
-# Individual tools to remove (disabled wins).
+## Individual tools to remove (disabled wins).
 # disabled_tools = []
-# Regex patterns (anchored, case-insensitive) of tools to keep.
+## Regex patterns (anchored, case-insensitive) of tools to keep.
 # enabled_tools_regex = []
-# Regex patterns of tools to remove.
+## Regex patterns of tools to remove.
 # disabled_tools_regex = []
-# Categories exempt from the write filter when allow_write = false.
+## Categories exempt from the write filter when allow_write = false.
 # allow_write_categories = []
 
-# User-defined category. Built-in names (core_tools, search_relevance,
-# agentic_memory, observability, skills, analytics) are reserved.
+## User-defined category. Built-in names (core_tools, search_relevance,
+## agentic_memory, observability, skills, analytics) are reserved.
 # [tools.categories.finops]
 # tools = ["GenericOpenSearchApiTool"]
 
 [tools.indices.search_index]
-# Cap the SearchIndexTool result size (default 100). The only per-tool
-# setting this server exposes.
+## Cap the SearchIndexTool result size (default 100). The only per-tool
+## setting this server exposes.
 # max_size_limit = 100
 
 [tools.agentic_memory]
-# Default memory container for agentic-memory calls that pass none.
+## Default memory container for agentic-memory calls that pass none.
 # memory_container_id = "your-container-id"
