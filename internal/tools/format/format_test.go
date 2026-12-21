@@ -2,6 +2,7 @@ package format
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
 
@@ -51,6 +52,9 @@ func TestCatCell(t *testing.T) {
 		{"json.Number", json.Number("42"), "N/A", "42"},
 		{"nil uses missing", nil, "N/A", "N/A"},
 		{"nil empty missing", nil, "", ""},
+		{"bool true", true, "N/A", "True"},
+		{"bool false", false, "N/A", "False"},
+		{"slice uses missing", []string{"x"}, "N/A", "N/A"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,5 +74,25 @@ func TestPipeTable(t *testing.T) {
 	want := "col1 | col2\na | 1\nb | 2\n"
 	if got != want {
 		t.Errorf("PipeTable = %q; want %q", got, want)
+	}
+}
+
+func TestToolError(t *testing.T) {
+	cases := []struct {
+		name      string
+		operation string
+		err       error
+		want      string
+	}{
+		{"nil err", "searching", nil, ""},
+		{"empty operation", "", errors.New("boom"), "Error: boom"},
+		{"with operation", "searching index", errors.New("boom"), "Error searching index: boom"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ToolError(tc.operation, tc.err); got != tc.want {
+				t.Errorf("ToolError(%q, %v) = %q; want %q", tc.operation, tc.err, got, tc.want)
+			}
+		})
 	}
 }
