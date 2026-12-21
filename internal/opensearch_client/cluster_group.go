@@ -134,7 +134,9 @@ func (insightsReq) GetRequest(method string) (*http.Request, error) {
 // QueryInsightsRaw returns the raw body of GET /_insights/top_queries.
 func (c *Client) QueryInsightsRaw(ctx context.Context) ([]byte, error) {
 	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
-		return c.api.Client.Do(ctx, http.MethodGet, insightsReq{}, nil)
+		// Typed-nil NoBody forwards as untyped nil (the opensearchapi pattern),
+		// so the body is returned verbatim without JSON unmarshaling.
+		return opensearch.Do(ctx, c.api.Client, http.MethodGet, insightsReq{}, (*opensearch.NoBody)(nil))
 	})
 	if err != nil {
 		return nil, err

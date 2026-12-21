@@ -117,7 +117,9 @@ func (c *Client) SearchExperiments(ctx context.Context, body []byte) ([]byte, er
 func (c *Client) searchRaw(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	req := searchReq{path: path, body: body}
 	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
-		return c.api.Client.Do(ctx, method, req, nil)
+		// Typed-nil NoBody forwards as untyped nil (the opensearchapi pattern),
+		// so the body is returned verbatim without JSON unmarshaling.
+		return opensearch.Do(ctx, c.api.Client, method, req, (*opensearch.NoBody)(nil))
 	})
 	if err != nil {
 		return nil, err

@@ -3,8 +3,8 @@ package config
 import (
 	"time"
 
-	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config/tomlutil"
+	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
 

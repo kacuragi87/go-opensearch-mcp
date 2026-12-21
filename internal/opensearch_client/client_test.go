@@ -38,7 +38,7 @@ func newTestClient(t *testing.T, rawURL string, tweak func(*Config)) *Client {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	t.Cleanup(func() { c.Close() })
+	t.Cleanup(func() { _ = c.Close() })
 	return c
 }
 
@@ -53,7 +53,7 @@ func TestListIndicesAll(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
 		gotFormat = r.URL.Query().Get("format")
-		io.WriteString(w, catBody)
+		_, _ = io.WriteString(w, catBody)
 	}))
 	defer srv.Close()
 
@@ -78,7 +78,7 @@ func TestListIndicesWithPattern(t *testing.T) {
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
-		io.WriteString(w, `[{"health":"green","index":"logs-2026.11.17","uuid":"u3"}]`)
+		_, _ = io.WriteString(w, `[{"health":"green","index":"logs-2026.11.17","uuid":"u3"}]`)
 	}))
 	defer srv.Close()
 
@@ -99,7 +99,7 @@ func TestAuthHeader(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get("Authorization")
-		io.WriteString(w, "[]")
+		_, _ = io.WriteString(w, "[]")
 	}))
 	defer srv.Close()
 
@@ -119,7 +119,7 @@ func TestNoAuthSuppressesCredentials(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Get("Authorization")
-		io.WriteString(w, "[]")
+		_, _ = io.WriteString(w, "[]")
 	}))
 	defer srv.Close()
 
@@ -164,7 +164,7 @@ func TestListIndicesErrorCarriesTheClusterMessage(t *testing.T) {
 
 func TestTLSVerificationCanBeDisabled(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "[]")
+		_, _ = io.WriteString(w, "[]")
 	}))
 	defer srv.Close()
 
@@ -185,7 +185,7 @@ func TestTLSVerificationCanBeDisabled(t *testing.T) {
 
 func TestCACertIsLoaded(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.WriteString(w, "[]")
+		_, _ = io.WriteString(w, "[]")
 	}))
 	defer srv.Close()
 
@@ -246,7 +246,7 @@ func TestDiscoverNodesTrueKeepsBackgroundTrafficOff(t *testing.T) {
 		mu.Lock()
 		hits++
 		mu.Unlock()
-		io.WriteString(w, "[]")
+		_, _ = io.WriteString(w, "[]")
 	}))
 	defer srv.Close()
 

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"strings"
 
-	formatpkg "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	client "github.com/kacuragi87/go-opensearch-mcp/internal/opensearch_client"
+	formatpkg "github.com/kacuragi87/go-opensearch-mcp/internal/tools/format"
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
 

@@ -54,6 +54,7 @@ func Decode(path string, v any) error {
 	if err != nil {
 		return fmt.Errorf("parse config %s: %w", path, err)
 	}
+	//nolint:errcheck // read-only file; close failure is unrecoverable and irrelevant after Decode
 	defer f.Close()
 
 	if err := toml.NewDecoder(f).DisallowUnknownFields().Decode(v); err != nil {

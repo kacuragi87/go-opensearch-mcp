@@ -165,6 +165,7 @@ func validateUpdateFields(tcr mcp.CallToolRequest, memoryType string) error {
 			return err
 		}
 		if !ok {
+			//nolint:staticcheck // capitalized wording matches the Python reference (params.py) and is asserted in updatememory_test.go
 			return fmt.Errorf("At least one field (%s) must be provided for updating working memory", strings.Join(updatableWorkingFields, ", "))
 		}
 	case "long-term":
@@ -173,6 +174,7 @@ func validateUpdateFields(tcr mcp.CallToolRequest, memoryType string) error {
 			return err
 		}
 		if !ok {
+			//nolint:staticcheck // capitalized wording matches the Python reference (params.py) and is asserted in updatememory_test.go
 			return fmt.Errorf("At least one field (%s) must be provided for updating long-term memory", strings.Join(updatableLongTermFields, ", "))
 		}
 	}

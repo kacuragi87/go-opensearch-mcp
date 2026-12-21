@@ -174,6 +174,7 @@ func TestMain(m *testing.M) {
 	// os.Exit does not run defers, so the cleanup happens here explicitly after
 	// m.Run rather than in a defer that would never fire.
 	code := m.Run()
+	//nolint:errcheck // best-effort temp-dir cleanup right before os.Exit
 	os.RemoveAll(dir)
 	os.Exit(code)
 }

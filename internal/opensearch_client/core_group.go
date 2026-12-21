@@ -75,7 +75,9 @@ func (c *Client) GenericAPIRaw(ctx context.Context, method, path string, query u
 // normalization, then the response body verbatim.
 func (c *Client) coreRaw(ctx context.Context, method string, req coreReq) ([]byte, error) {
 	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
-		return c.api.Client.Do(ctx, method, req, nil)
+		// Typed-nil NoBody forwards as untyped nil (the opensearchapi pattern),
+		// so the body is returned verbatim without JSON unmarshaling.
+		return opensearch.Do(ctx, c.api.Client, method, req, (*opensearch.NoBody)(nil))
 	})
 	if err != nil {
 		return nil, err

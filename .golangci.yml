@@ -1,0 +1,16 @@
+version: "2"
+linters:
+  default: standard
+  # errcheck is disabled: `defer resp.Body.Close()` without checking the error
+  # is the accepted Go idiom, and the codebase uses it throughout (production
+  # and tests). Enabling it produces dozens of stylistic findings with no real
+  # value — the errors are either ignored intentionally (Close on a read-only
+  # body) or unrecoverable. Tune the set after a real finding appears.
+  disable:
+    - errcheck
+formatters:
+  enable:
+    - gofmt
+  settings:
+    gofmt:
+      simplify: true

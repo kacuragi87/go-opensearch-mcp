@@ -142,7 +142,7 @@ func TestAgenticMemoryWrappers(t *testing.T) {
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
-			defer c.Close()
+			defer func() { _ = c.Close() }()
 
 			got, err := tc.run(c)
 			if err != nil {

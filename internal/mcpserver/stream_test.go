@@ -63,6 +63,7 @@ func TestHTTPTransportShutsDownWithAnOpenStream(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open stream: %v", err)
 	}
+	//nolint:errcheck // test response body; close failure cannot affect the assertion
 	defer streamResp.Body.Close()
 	if streamResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /mcp status = %d; want 200", streamResp.StatusCode)

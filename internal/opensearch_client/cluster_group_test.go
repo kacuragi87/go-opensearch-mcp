@@ -19,7 +19,6 @@ func TestClusterWrappers(t *testing.T) {
 		path   string
 		query  string
 		method string
-		body   string
 		run    func(c *Client) ([]byte, error)
 		want   string
 	}

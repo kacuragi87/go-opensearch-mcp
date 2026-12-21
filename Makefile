@@ -10,6 +10,7 @@ test:
 
 lint:
 	go vet ./...
+	golangci-lint run
 
 # Internal packages must keep pointing downward. `metrics` in particular imports
 # nothing from this module, which is what makes the fanout counter in `opensearch`

@@ -100,6 +100,7 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	if err != nil {
 		t.Fatalf("post tools/list: %v", err)
 	}
+	//nolint:errcheck // test response body; close failure cannot affect the assertion
 	defer toolsResp.Body.Close()
 	var tools struct {
 		Result struct {
@@ -285,7 +286,7 @@ func TestHTTPTransportWriteBlockedCounterEndToEnd(t *testing.T) {
 	if err := json.NewDecoder(callResp.Body).Decode(&frame); err != nil {
 		t.Fatalf("decode tools/call response: %v", err)
 	}
-	callResp.Body.Close()
+	defer callResp.Body.Close()
 	if !frame.Result.IsError {
 		t.Fatalf("blocked POST did not produce a tool error result: %+v", frame)
 	}
@@ -330,6 +331,7 @@ func TestHTTPTransportReportsPortConflict(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
+	//nolint:errcheck // test listener; close failure cannot affect the conflict assertion
 	defer ln.Close()
 	addr := ln.Addr().String()
 

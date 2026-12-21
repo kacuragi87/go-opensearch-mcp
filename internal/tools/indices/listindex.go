@@ -122,6 +122,7 @@ func listIndicesRaw(ctx context.Context, c *client.Client, index string) ([]byte
 	}
 
 	var typed *client.Error
+	//nolint:staticcheck // !(A && B) reads closer to the intent than the De Morgan form QF1001 suggests
 	if !(errors.As(err, &typed) && typed != nil && typed.Status == http.StatusForbidden) {
 		return nil, false, err
 	}
