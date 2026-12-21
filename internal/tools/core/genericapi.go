@@ -162,7 +162,13 @@ func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
 				values[k] = false
 				continue
 			}
+			// json.Unmarshal(b, &n) accepts null without error (n == ""),
+			// so reject null before the number branch — same error as
+			// objects/arrays, not an empty-string param (?k= on the wire).
 			var n json.Number
+			if string(b) == "null" {
+				return nil, nil, fmt.Errorf("query_params value for %q must be a string, number, or boolean", k)
+			}
 			if err := json.Unmarshal(b, &n); err == nil {
 				out[k] = []string{n.String()}
 				values[k] = n

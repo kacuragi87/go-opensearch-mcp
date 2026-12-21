@@ -68,6 +68,36 @@ func TestGenericOpenSearchAPIQueryParamsStringAndBool(t *testing.T) {
 	}
 }
 
+// TestGenericOpenSearchAPIQueryParamsInvalidValue pins that null, object, and
+// array query_params values are rejected with the brief's error. json.Unmarshal
+// into json.Number accepts null without error (n == "", err == nil), so the
+// null case must be caught before the number branch — otherwise it silently
+// becomes an empty-string param (?k= on the wire).
+func TestGenericOpenSearchAPIQueryParamsInvalidValue(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{
+		"/dev/_search": `{"hits":{"hits":[]}}`,
+	})
+	for name, val := range map[string]any{
+		"null":   nil,
+		"object": map[string]any{},
+		"array":  []any{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+				"path":         "/dev/_search",
+				"method":       "GET",
+				"query_params": map[string]any{"bad": val},
+			})
+			if !isError {
+				t.Fatalf("text = %q; want a tool error", text)
+			}
+			if !strings.Contains(text, "must be a string, number, or boolean") {
+				t.Errorf("text = %q; want the invalid-value message", text)
+			}
+		})
+	}
+}
+
 // TestGenericOpenSearchAPIQueryParamsLargeNumber pins that query_params
 // numbers survive the decode without precision loss or exponent encoding:
 // the production path decodes JSON, where every number is float64 — 1000000
