@@ -86,7 +86,7 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 
 func (fc *fakeCluster) client(t *testing.T) *client.Client {
 	t.Helper()
-	c, err := client.New(opensearchConfigFor(fc.server.URL), nil)
+	c, err := client.New(context.Background(), opensearchConfigFor(fc.server.URL), nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

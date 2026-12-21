@@ -104,7 +104,7 @@ func newRootCommand() *cobra.Command {
 			// New itself makes no request, so building the client cannot fail or delay
 			// startup on an unreachable cluster: the probe below is the first thing
 			// that touches the cluster.
-			c, err := client.New(cfg.OpenSearch, log)
+			c, err := client.New(ctx, cfg.OpenSearch, log)
 			if err != nil {
 				logging.StartupFailed(log, err)
 				return err

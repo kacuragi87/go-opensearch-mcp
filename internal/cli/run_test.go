@@ -480,13 +480,13 @@ func TestFlagSurface(t *testing.T) {
 	}
 }
 
-// TestLegacyKeyAcceptedServerStarts pins spec Decision 4: discovery is dead,
-// but the key stays accepted and the server starts.
+// TestLegacyKeyAcceptedServerStarts pins that discover_nodes_on_start is
+// accepted and the server starts, even against an unreachable cluster.
 func TestLegacyKeyAcceptedServerStarts(t *testing.T) {
 	path := writeConfig(t, fmt.Sprintf(`
 [opensearch]
 url = [%q]
-discover_nodes = true
+discover_nodes_on_start = true
 `, closedPortURL(t)))
 	code, out, _ := runChild(t, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n",
 		"--config", path)

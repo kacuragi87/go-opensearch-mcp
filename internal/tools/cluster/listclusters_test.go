@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -48,5 +49,5 @@ func TestListClustersToolNilClient(t *testing.T) {
 // every call fails at the connection layer.
 func clientNewClosedPort(t *testing.T) (*client.Client, error) {
 	t.Helper()
-	return client.New(client.Config{URL: []string{"http://127.0.0.1:1"}, SSLVerify: false}, nil)
+	return client.New(context.Background(), client.Config{URL: []string{"http://127.0.0.1:1"}, SSLVerify: false}, nil)
 }

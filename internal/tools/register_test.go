@@ -51,7 +51,7 @@ func newTestClient(t *testing.T) *client.Client {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
-	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := client.New(context.Background(), client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -73,7 +73,7 @@ func newVersionedTestClient(t *testing.T, version string) *client.Client {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(srv.Close)
-	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := client.New(context.Background(), client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -263,7 +263,7 @@ func TestVersionGateProbeFailure(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":"boom"}`))
 	}))
 	t.Cleanup(srv.Close)
-	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := client.New(context.Background(), client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestSearchIndexMaxSizeLimitOverride(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := client.New(client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := client.New(context.Background(), client.Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
