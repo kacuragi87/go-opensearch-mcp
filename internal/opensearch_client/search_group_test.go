@@ -167,7 +167,7 @@ func TestSearchWrappers(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+			c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}

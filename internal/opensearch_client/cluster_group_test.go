@@ -87,7 +87,7 @@ func TestClusterWrappers(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+			c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
@@ -125,7 +125,7 @@ func TestClusterName(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestHotThreadsRaw(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestQueryInsightsRaw(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestRawWrappersErrorMapping(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := New(Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+	c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestRawWrappersErrorMapping(t *testing.T) {
 // and the wrapper classifies it as ErrValidation — a caller-argument failure,
 // not an upstream one (error_type is a closed contract set).
 func TestClusterStateRawIndexWithoutMetric(t *testing.T) {
-	c, err := New(Config{URL: []string{"http://127.0.0.1:1"}, SSLVerify: false}, nil)
+	c, err := New(context.Background(), Config{URL: []string{"http://127.0.0.1:1"}, SSLVerify: false}, nil)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

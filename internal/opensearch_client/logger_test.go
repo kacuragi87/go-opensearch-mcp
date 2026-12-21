@@ -38,7 +38,7 @@ func TestSlogLoggerEmitsRequestDone(t *testing.T) {
 	// Default: LogResponseBody off, so response_size is omitted.
 	var buf bytes.Buffer
 	cfg := Config{URL: []string{srv.URL}, SSLVerify: false, Timeout: 5 * time.Second}
-	c, err := New(cfg, logging.New(&buf, "info", "json"))
+	c, err := New(context.Background(), cfg, logging.New(&buf, "info", "json"))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestSlogLoggerResponseSize(t *testing.T) {
 
 	var buf bytes.Buffer
 	cfg := Config{URL: []string{srv.URL}, SSLVerify: false, Timeout: 5 * time.Second, LogResponseBody: true}
-	c, err := New(cfg, logging.New(&buf, "info", "json"))
+	c, err := New(context.Background(), cfg, logging.New(&buf, "info", "json"))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -110,7 +110,7 @@ func TestSlogLoggerEmitsError(t *testing.T) {
 
 	var buf bytes.Buffer
 	cfg := Config{URL: []string{srv.URL}, SSLVerify: false, Timeout: 5 * time.Second}
-	c, err := New(cfg, logging.New(&buf, "info", "json"))
+	c, err := New(context.Background(), cfg, logging.New(&buf, "info", "json"))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
