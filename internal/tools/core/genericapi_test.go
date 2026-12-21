@@ -197,3 +197,85 @@ func TestGenericOpenSearchAPINilClient(t *testing.T) {
 		t.Errorf("text = %q, isError = %v; want no cluster client", text, isError)
 	}
 }
+
+func TestGenericOpenSearchAPIBodyAsString(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/dev/_doc": `{"_index":"dev"}`})
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":   "/dev/_doc",
+		"method": "POST",
+		"body":   "raw text",
+	})
+	if isError {
+		t.Fatalf("tool error")
+	}
+	if last := fc.lastRequest(t); last.Body != "raw text" {
+		t.Errorf("body = %q; want raw text verbatim", last.Body)
+	}
+}
+
+func TestGenericOpenSearchAPIBodyNull(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path": "/_cat/indices",
+		"body": nil,
+	})
+	if isError {
+		t.Fatalf("tool error")
+	}
+	if last := fc.lastRequest(t); last.Body != "" {
+		t.Errorf("body = %q; want empty", last.Body)
+	}
+}
+
+func TestGenericOpenSearchAPIHeadersInvalid(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":    "/_cat/indices",
+		"headers": "not-an-object",
+	})
+	if !isError {
+		t.Fatalf("text = %q; want a tool error", text)
+	}
+	if !strings.Contains(text, "headers must be an object") {
+		t.Errorf("text = %q; want the headers-object message", text)
+	}
+}
+
+func TestGenericOpenSearchAPIHeadersNonString(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":    "/_cat/indices",
+		"headers": map[string]any{"X": 1},
+	})
+	if !isError {
+		t.Fatalf("text = %q; want a tool error", text)
+	}
+	if !strings.Contains(text, "must be a string") {
+		t.Errorf("text = %q; want the header-string message", text)
+	}
+}
+
+func TestGenericOpenSearchAPIHeadersSent(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":    "/_cat/indices",
+		"headers": map[string]any{"X-Test": "1"},
+	})
+	if isError {
+		t.Fatalf("tool error")
+	}
+	if last := fc.lastRequest(t); last.Headers.Get("X-Test") != "1" {
+		t.Errorf("X-Test header = %q; want 1", last.Headers.Get("X-Test"))
+	}
+}
+
+func TestGenericOpenSearchAPIQueryParamsNotObject(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/dev/_search": `{}`})
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":         "/dev/_search",
+		"query_params": "not-an-object",
+	})
+	if !isError {
+		t.Fatalf("text = %q; want a tool error", text)
+	}
+}

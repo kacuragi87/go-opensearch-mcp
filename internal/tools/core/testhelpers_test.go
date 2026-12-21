@@ -38,10 +38,11 @@ type fakeCluster struct {
 }
 
 type recordedRequest struct {
-	Method string
-	Path   string
-	Query  string
-	Body   string
+	Method  string
+	Path    string
+	Query   string
+	Body    string
+	Headers http.Header
 }
 
 // startCluster builds a fake cluster answering GET / with the given version
@@ -60,7 +61,7 @@ func startCluster(t *testing.T, version string, bodies map[string]string) *fakeC
 func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 	fc.mu.Lock()
 	body, _ := io.ReadAll(r.Body)
-	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery, string(body)})
+	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery, string(body), r.Header.Clone()})
 	respBody, ok := fc.bodies[r.URL.Path]
 	fc.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
