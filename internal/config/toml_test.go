@@ -28,6 +28,9 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.Timeout != 45*time.Second {
 		t.Errorf("timeout = %v; want 45s", cfg.OpenSearch.Timeout)
 	}
+	if cfg.OpenSearch.MaxResponseSize != 1048576 {
+		t.Errorf("max_response_size = %d; want 1048576", cfg.OpenSearch.MaxResponseSize)
+	}
 	if !cfg.Tools.AllowWrite {
 		t.Error("allow_write should be true")
 	}
@@ -74,7 +77,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 	specKeys := []string{
 		"transport", "host", "port", "log_level", "log_format",
 		"url", "discover_nodes", "username", "password", "no_auth", "ssl_verify",
-		"ca_cert_path", "timeout",
+		"ca_cert_path", "timeout", "max_response_size",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
 		"allow_write", "tools",

@@ -61,6 +61,7 @@ func Load(path string) (Config, error) {
 			CACertPath:      cfg.OpenSearch.CACertPath,
 			Timeout:         tomlutil.Duration(cfg.OpenSearch.Timeout),
 			LogResponseBody: cfg.OpenSearch.LogResponseBody,
+			MaxResponseSize: cfg.OpenSearch.MaxResponseSize,
 		},
 		Tools: cfg.Tools,
 	}
@@ -80,6 +81,7 @@ func Load(path string) (Config, error) {
 		CACertPath:      shadow.OpenSearch.CACertPath,
 		Timeout:         time.Duration(shadow.OpenSearch.Timeout),
 		LogResponseBody: shadow.OpenSearch.LogResponseBody,
+		MaxResponseSize: shadow.OpenSearch.MaxResponseSize,
 	}
 	return cfg, nil
 }
@@ -105,4 +107,5 @@ type openSearchShadow struct {
 	CACertPath      string            `toml:"ca_cert_path"`
 	Timeout         tomlutil.Duration `toml:"timeout"`
 	LogResponseBody bool              `toml:"log_response_body"`
+	MaxResponseSize int64             `toml:"max_response_size"`
 }

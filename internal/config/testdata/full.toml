@@ -14,6 +14,7 @@ no_auth               = false
 ssl_verify            = false
 ca_cert_path          = "/certs/ca.crt"
 timeout               = "45s"
+max_response_size     = 1048576
 
 [tools]
 enabled_categories   = ["core_tools", "observability"]

@@ -122,6 +122,12 @@ func Classify(err error) ErrorType {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
 		return ErrTimeout
 	}
+	// A raw ErrResponseTooLarge sentinel (not wrapped by do[T]/doRaw) still
+	// classifies as ErrTooLarge. The typed-error check above handles the wrapped
+	// case; this arm covers direct callers of Classify on the sentinel.
+	if errors.Is(err, ErrResponseTooLarge) {
+		return ErrTooLarge
+	}
 	return ErrUpstream
 }
 

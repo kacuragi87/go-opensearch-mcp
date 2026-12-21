@@ -58,6 +58,9 @@ func (c Config) validateOpenSearch() error {
 	if c.OpenSearch.Timeout <= 0 {
 		return fmt.Errorf("opensearch.timeout must be greater than zero, got %s", c.OpenSearch.Timeout)
 	}
+	if c.OpenSearch.MaxResponseSize < 0 {
+		return fmt.Errorf("opensearch.max_response_size must not be negative, got %d", c.OpenSearch.MaxResponseSize)
+	}
 	return nil
 }
 

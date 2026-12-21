@@ -63,6 +63,9 @@ func TestClassify(t *testing.T) {
 		// the failure.
 		{"zero type", NewError("", 0, "no type", nil), ErrUpstream},
 		{"zero type over deadline", NewError("", 0, "no type", context.DeadlineExceeded), ErrTimeout},
+		// The raw sentinel (not wrapped by do[T]/doRaw) still classifies as
+		// ErrTooLarge: Classify's sentinel arm covers direct callers.
+		{"response too large", ErrResponseTooLarge, ErrTooLarge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

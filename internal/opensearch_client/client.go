@@ -10,9 +10,12 @@ package opensearch_client
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -59,6 +62,9 @@ type Config struct {
 	// body costs memory and CPU on large responses. When off, response_size is
 	// omitted from the log record.
 	LogResponseBody bool `toml:"log_response_body"`
+	// MaxResponseSize caps the response body in bytes; 0 means no cap
+	// (Python's OPENSEARCH_MAX_RESPONSE_SIZE default is also unlimited).
+	MaxResponseSize int64 `toml:"max_response_size"`
 }
 
 // New builds the SDK client from cfg and log. log emits an opensearch_request
@@ -69,8 +75,12 @@ type Config struct {
 // entirely when NoAuth is set — the SDK has no no_auth mode and would send an
 // Authorization header on its own.
 //
-// TLS: ssl_verify and ca_cert_path map onto the SDK's own InsecureSkipVerify
-// and CACert; there is no custom transport here.
+// TLS: the *http.Transport is built here with ssl_verify and ca_cert_path baked
+// into its TLSClientConfig. The SDK's opensearchtransport.New only clones a
+// concrete *http.Transport when InsecureSkipVerify or CACert are set on
+// opensearch.Config; passing a pre-built transport and leaving those fields
+// unset makes the SDK use it as-is, which is what lets a sizeLimitedTransport
+// wrap it without the SDK rejecting a non-*http.Transport. See size_limit.go.
 func New(cfg Config, log *slog.Logger) (*Client, error) {
 	if len(cfg.URL) == 0 {
 		return nil, fmt.Errorf("opensearch.url: at least one cluster URL is required")
@@ -93,7 +103,16 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 		}
 	}
 
-	var caCert []byte
+	// Build the base *http.Transport with TLS config baked in. The SDK's
+	// opensearchtransport.New clones a *http.Transport only when
+	// InsecureSkipVerify or CACert are set on opensearch.Config; leaving those
+	// unset and handing it a pre-built transport is what lets a
+	// sizeLimitedTransport wrap it (Option A, see size_limit.go).
+	tlsCfg := &tls.Config{
+		// ssl_verify = false is the documented escape hatch for a lab
+		// cluster with a self-signed certificate.
+		InsecureSkipVerify: !cfg.SSLVerify,
+	}
 	if cfg.CACertPath != "" {
 		// Every branch names the key that caused it: a TLS failure at startup is
 		// nearly always a mismatch between what the operator wrote in the config
@@ -103,7 +122,23 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 		if err != nil {
 			return nil, fmt.Errorf("opensearch.ca_cert_path %q cannot be read: %w", cfg.CACertPath, err)
 		}
-		caCert = pem
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("opensearch.ca_cert_path %q is not a valid certificate", cfg.CACertPath)
+		}
+		tlsCfg.RootCAs = pool
+	}
+
+	transport := &http.Transport{
+		TLSClientConfig: tlsCfg,
+	}
+
+	// Wrap the transport in a size limiter when a cap is set. The limiter
+	// counts response-body bytes and fails past max with ErrResponseTooLarge,
+	// so an oversized dump is never fully buffered.
+	var rt http.RoundTripper = transport
+	if cfg.MaxResponseSize > 0 {
+		rt = &sizeLimitedTransport{base: transport, max: cfg.MaxResponseSize}
 	}
 
 	noDiscovery := false
@@ -112,10 +147,6 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 			Addresses: cfg.URL,
 			Username:  username,
 			Password:  password,
-			// ssl_verify = false is the documented escape hatch for a lab
-			// cluster with a self-signed certificate.
-			InsecureSkipVerify: !cfg.SSLVerify,
-			CACert:             caCert,
 			// A retry is a second request the caller did not ask for; whether to
 			// retry a tool call is the MCP client's decision.
 			DisableRetry: true,
@@ -131,6 +162,9 @@ func New(cfg Config, log *slog.Logger) (*Client, error) {
 			// through the package's own logger. logResponseBody controls whether
 			// the response body is duplicated for size measurement.
 			Logger: &slogLogger{log: log, responseBody: cfg.LogResponseBody},
+			// Pre-built transport with TLS baked in; InsecureSkipVerify and
+			// CACert are left unset so the SDK uses it as-is (see New's comment).
+			Transport: rt,
 		},
 	})
 	if err != nil {
@@ -187,6 +221,14 @@ func do[T inspectable](ctx context.Context, run func(ctx context.Context) (T, er
 		return zero, NewError(ErrTimeout, 0, "", err)
 	}
 
+	// A response over max_response_size surfaces as ErrResponseTooLarge from the
+	// wrapping RoundTripper (size_limit.go). Map it to ErrTooLarge here so
+	// Classify's typed-error check returns the right type rather than the
+	// ErrUpstream fallback below.
+	if errors.Is(err, ErrResponseTooLarge) {
+		return zero, NewError(ErrTooLarge, 0, "", err)
+	}
+
 	return zero, NewError(ErrUpstream, 0, "", err)
 }
 
@@ -215,6 +257,11 @@ func doRaw(ctx context.Context, run func(ctx context.Context) (*opensearch.Respo
 		}
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
 			return nil, NewError(ErrTimeout, 0, "", err)
+		}
+		// Same as do[T]: a response over max_response_size maps to ErrTooLarge
+		// rather than the ErrUpstream fallback.
+		if errors.Is(err, ErrResponseTooLarge) {
+			return nil, NewError(ErrTooLarge, 0, "", err)
 		}
 		return nil, NewError(ErrUpstream, 0, "", err)
 	}
