@@ -93,6 +93,8 @@ memory_container_id = "..."  # used when an agentic-memory call passes none
 tools = ["GenericOpenSearchApiTool"]
 ```
 
+See `config.toml.example` for a fully commented copy of every available key.
+
 ### Running with Docker
 
 The image's entrypoint is the binary, so a deployment is a mounted config
@@ -189,6 +191,19 @@ tools = ["GenericOpenSearchApiTool"]
 ```
 
 ## Known limitations
+
+### Per-tool configuration is reduced to `max_size_limit`
+
+Python's per-tool config (YAML `tools:` block) can override `display_name`,
+`description`, `args`, and `max_size_limit` on any tool; only `SearchIndexTool`
+reads `max_size_limit`. This server exposes `max_size_limit` only as
+`[tools.indices.search_index]`; the override mechanism is absent by design.
+
+### Unported Python configuration keys
+
+`OPENSEARCH_QUERY_TIMEOUT` (cancel_after_time_interval), mTLS client
+certificates, dynamic per-call connection arguments, multi-cluster mode, and
+the AWS/memory tool groups are not ported (see the tool-group notes above).
 
 ### LogPatternAnalysisTool is not implemented
 
