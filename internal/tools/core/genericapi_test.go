@@ -44,6 +44,30 @@ func TestGenericOpenSearchAPIQueryParams(t *testing.T) {
 	}
 }
 
+// TestGenericOpenSearchAPIQueryParamsStringAndBool pins that non-number
+// query_params values reach the wire: Python urlencode accepts strings and
+// bools, and so must this tool. The raw-envelope path (production wire) must
+// not reject them.
+func TestGenericOpenSearchAPIQueryParamsStringAndBool(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{
+		"/dev/_search": `{"hits":{"hits":[]}}`,
+	})
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":         "/dev/_search",
+		"method":       "GET",
+		"query_params": map[string]any{"format": "json", "v": true},
+	})
+	if isError {
+		t.Fatalf("tool error: %s", text)
+	}
+	if last := fc.lastRequest(t); last.Query != "format=json&v=true" {
+		t.Errorf("query = %q; want format=json&v=true", last.Query)
+	}
+	if !strings.Contains(text, " with query params: {format:json v:true}") {
+		t.Errorf("text = %q; want the query-params suffix", text)
+	}
+}
+
 // TestGenericOpenSearchAPIQueryParamsLargeNumber pins that query_params
 // numbers survive the decode without precision loss or exponent encoding:
 // the production path decodes JSON, where every number is float64 — 1000000

@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -120,13 +119,13 @@ func formatQueryParams(params map[string]any) string {
 }
 
 // queryParams decodes query_params into url.Values plus the decoded map for
-// the message. Numbers are decoded with UseNumber so integers above 2^53 keep
-// their literal form (the bodyBytes pattern): the wire delivers every JSON
-// number as float64, and fmt.Sprint(float64) would exponent-encode 1000000 as
-// 1e+06 and round the epoch-millis value. json.Number renders exactly; other
-// values (bool, string) render through fmt.Sprint. The message shows the
-// decoded map itself (Python f-string on the dict), not the url.Values slice
-// form.
+// the message. The raw envelope is decoded into json.RawMessage per value so
+// every scalar reaches the wire: strings and bools like Python's urlencode
+// accepts, and numbers keep their literal form (the bodyBytes pattern) — the
+// wire delivers every JSON number as float64, and fmt.Sprint(float64) would
+// exponent-encode 1000000 as 1e+06 and round the epoch-millis value.
+// json.Number renders exactly. The message shows the decoded map itself
+// (Python f-string on the dict), not the url.Values slice form.
 func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
 	if raw, ok := tcr.GetRawArguments().(json.RawMessage); ok && len(raw) > 0 {
 		var env map[string]json.RawMessage
@@ -137,17 +136,39 @@ func queryParams(tcr mcp.CallToolRequest) (url.Values, map[string]any, error) {
 		if !ok || len(q) == 0 || string(q) == "null" {
 			return nil, nil, nil
 		}
-		var m map[string]json.Number
-		dec := json.NewDecoder(bytes.NewReader(q))
-		dec.UseNumber()
-		if err := dec.Decode(&m); err != nil {
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(q, &m); err != nil {
 			return nil, nil, err
 		}
 		out := url.Values{}
 		values := make(map[string]any, len(m))
-		for k, v := range m {
-			out[k] = []string{v.String()}
-			values[k] = v
+		for k, b := range m {
+			if len(b) > 0 && b[0] == '"' {
+				var s string
+				if err := json.Unmarshal(b, &s); err != nil {
+					return nil, nil, err
+				}
+				out[k] = []string{s}
+				values[k] = s
+				continue
+			}
+			switch string(b) {
+			case "true":
+				out[k] = []string{"true"}
+				values[k] = true
+				continue
+			case "false":
+				out[k] = []string{"false"}
+				values[k] = false
+				continue
+			}
+			var n json.Number
+			if err := json.Unmarshal(b, &n); err == nil {
+				out[k] = []string{n.String()}
+				values[k] = n
+				continue
+			}
+			return nil, nil, fmt.Errorf("query_params value for %q must be a string, number, or boolean", k)
 		}
 		return out, values, nil
 	}
