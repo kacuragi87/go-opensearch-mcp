@@ -1,19 +1,19 @@
 // Package cli is the binary's entry point: it parses the flag surface, resolves
 // the configuration from the TOML file --config names (Defaults for the rest),
-// and hands the result to the server. It is stdlib flag only — no cobra, no
-// fang — because the flag surface is small enough that the dependency was
-// heavier than the feature, and exit codes are returned directly rather than
-// carried in an error type.
+// and hands the result to the server. Cobra owns the flag surface — help,
+// version and unknown-flag rejection belong to it — while exit codes and the
+// error line stay owned by this package: cobra does not manage process exit,
+// and Run prints the package's single error line.
 package cli
 
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"runtime"
+
+	"github.com/spf13/cobra"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo"
 	"github.com/kacuragi87/go-opensearch-mcp/internal/config"
@@ -27,42 +27,81 @@ import (
 // 1 for a runtime failure, 2 for a usage or configuration error. main.go owns
 // the signal context; Run's ctx is the shutdown signal.
 func Run(ctx context.Context, args []string) int {
-	fs := flag.NewFlagSet("mcp-opensearch", flag.ContinueOnError)
-	// The package prints its own single error line, so the flag set's own output
-	// (usage on error) is discarded: one owner of the error text.
-	fs.SetOutput(io.Discard)
-	registerFlags(fs)
+	cmd := newRootCommand()
+	cmd.SetArgs(args)
+	cmd.SetContext(ctx)
 
-	if err := fs.Parse(args); err != nil {
-		// -h/-help is not an error: the flag package signals it as ErrHelp, and
-		// the user asked for the usage text. Print it plainly on stdout and exit
-		// 0 (spec Decision 7). The flag set's output was discarded at
-		// construction, so point it at stdout for this one call.
-		if errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(os.Stdout, "Usage: mcp-opensearch [flags]")
-			printUsage(fs)
-			return 0
+	if _, err := cmd.ExecuteC(); err != nil {
+		var usage *usageError
+		if errors.As(err, &usage) {
+			// Flag parse, stray argument, config or validation error: the
+			// package prints its own single error line. Client and server
+			// failures already logged via logging.StartupFailed, so Run's
+			// error line is only for usage-class errors.
+			fmt.Fprintf(os.Stderr, "mcp-opensearch: %v\n", err)
+			return 2
 		}
-		fmt.Fprintf(os.Stderr, "mcp-opensearch: %v\n", err)
-		return 2
+		// Client construction or server failure: already logged by
+		// logging.StartupFailed inside runE. No second line here.
+		return 1
 	}
-	if fs.NArg() > 0 {
-		fmt.Fprintf(os.Stderr, "mcp-opensearch: unexpected argument %q\n", fs.Arg(0))
-		return 2
-	}
+	return 0
+}
 
-	// --version short-circuits before the config is read: the version must print
-	// and exit 0 even when --config names a missing or malformed file.
-	changed := changedFlags(fs)
-	if changed["version"] {
-		fmt.Printf("mcp-opensearch %s (%s)\n", buildinfo.Version, runtime.Version())
-		return 0
-	}
+// usageError marks errors that are usage or configuration problems: the exit
+// code is 2. Everything else that reaches Run's error path is a runtime
+// failure, exited with 1.
+type usageError struct{ err error }
 
-	cfg, err := loadConfig(fs)
+func (e *usageError) Error() string { return e.err.Error() }
+func (e *usageError) Unwrap() error { return e.err }
+
+// newRootCommand builds the root command. Run uses it once per process; tests
+// build the same command, so the flag surface has a single source. The
+// version template prints the prebuilt version string verbatim: cobra's
+// template data is the *Command itself ({{.Version}}, no runtime field), so
+// {{.GoVersion}} does not exist and the full line is built here instead.
+func newRootCommand() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:  "mcp-opensearch",
+		Args: noArgsUsage,
+		// The package prints its own single error line, so cobra's usage and
+		// error printing is silenced — one owner of the error text.
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		Version:       buildinfo.Version,
+		RunE:          runE,
+	}
+	// Byte-exact to fmt.Printf("mcp-opensearch %s (%s)\n", Version, runtime.Version()):
+	// the full string is built at construction because cobra has no template
+	// field for the Go version.
+	cmd.SetVersionTemplate("mcp-opensearch " + buildinfo.Version + " (" + runtime.Version() + ")\n")
+	cmd.Flags().String("config", "", "path to the TOML configuration file")
+	// Wrap flag-parse errors in usageError so Run maps them to exit 2.
+	cmd.SetFlagErrorFunc(func(c *cobra.Command, err error) error {
+		return &usageError{err}
+	})
+	return cmd
+}
+
+// noArgsUsage wraps cobra.NoArgs so the error is a *usageError (exit 2).
+func noArgsUsage(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return &usageError{fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath())}
+	}
+	return nil
+}
+
+// runE is the whole post-parse flow: loadConfig, logger, Validate, client.New,
+// the startup probe, ConfigLoaded, mcpserver.New. It returns usage-class
+// errors (*usageError) for config/validation problems; client and server
+// failures log through logging.StartupFailed and return plain errors.
+func runE(cmd *cobra.Command, args []string) error {
+	ctx := cmd.Context()
+
+	cfg, err := loadConfig(cmd)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-opensearch: %v\n", err)
-		return 2
+		return &usageError{err}
 	}
 
 	// The logger is built from the resolved level and format. An unknown level
@@ -71,8 +110,7 @@ func Run(ctx context.Context, args []string) int {
 	log := logging.New(os.Stderr, cfg.Server.LogLevel, cfg.Server.LogFormat)
 
 	if err := cfg.Validate(); err != nil {
-		fmt.Fprintf(os.Stderr, "mcp-opensearch: %v\n", err)
-		return 2
+		return &usageError{err}
 	}
 
 	// The client is built after validation, once, here: New re-validates the
@@ -86,7 +124,7 @@ func Run(ctx context.Context, args []string) int {
 	c, err := client.New(cfg.OpenSearch, log)
 	if err != nil {
 		logging.StartupFailed(log, err)
-		return 1 // a runtime failure, not a usage error
+		return err
 	}
 	// Deferred, not called at the end: every exit path after this point —
 	// including Run's own errors — must release the client's idle connections.
@@ -126,54 +164,20 @@ func Run(ctx context.Context, args []string) int {
 	}, log, c)
 	if err := srv.Run(ctx); err != nil {
 		logging.StartupFailed(log, err)
-		return 1 // a runtime failure, not a usage error
+		return err
 	}
-	return 0
-}
-
-// registerFlags binds the whole flag surface: --config selects the TOML file,
-// --version prints the build version and exits.
-func registerFlags(fs *flag.FlagSet) {
-	fs.String("config", "", "path to the TOML configuration file")
-	fs.Bool("version", false, "print version and exit")
-}
-
-// changedFlags reports which flags the user actually set. An unset flag cannot
-// be distinguished from a zero value by its value alone, so the set is built
-// from Visit, which only visits set flags. Run uses it for the --version
-// short-circuit.
-func changedFlags(fs *flag.FlagSet) map[string]bool {
-	m := make(map[string]bool)
-	fs.Visit(func(f *flag.Flag) { m[f.Name] = true })
-	return m
-}
-
-// printUsage writes the flag surface in flag.PrintDefaults format on stdout.
-// The walk is manual because the flag set's output is discarded (Run owns the
-// error text), so fs.PrintDefaults would write nowhere.
-func printUsage(fs *flag.FlagSet) {
-	fs.VisitAll(func(f *flag.Flag) {
-		fmt.Fprintf(os.Stdout, "  -%s", f.Name)
-		name, usage := flag.UnquoteUsage(f)
-		if name != "" {
-			fmt.Fprintf(os.Stdout, " %s", name)
-		}
-		if usage != "" {
-			fmt.Fprintf(os.Stdout, "\n    \t%s", usage)
-		}
-		fmt.Fprintln(os.Stdout)
-	})
+	return nil
 }
 
 // loadConfig resolves the configuration: the TOML file --config names, decoded
 // over Defaults, or Defaults alone when no file is named. It is separate from
-// Run so the chain is testable without serving.
+// Run so the chain is testable without serving; the seam is now a cobra command.
 //
 // The file is decoded over the defaults, not instead of them: Load seeds its
 // decode from Defaults(), so a file that lists only what differs keeps every
 // default it does not mention.
-func loadConfig(fs *flag.FlagSet) (config.Config, error) {
-	if path := fs.Lookup("config").Value.String(); path != "" {
+func loadConfig(cmd *cobra.Command) (config.Config, error) {
+	if path, _ := cmd.Flags().GetString("config"); path != "" {
 		return config.Load(path)
 	}
 	return config.Defaults(), nil
