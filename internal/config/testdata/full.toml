@@ -7,7 +7,8 @@ log_format = "json"
 
 [opensearch]
 url                   = ["https://node1:9200", "https://node2:9200"]
-discover_nodes        = true
+discover_nodes_on_start = true
+discover_nodes_interval = "60s"
 username              = "admin"
 password              = "secret"
 no_auth               = false

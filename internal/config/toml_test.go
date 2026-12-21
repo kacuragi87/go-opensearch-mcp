@@ -50,8 +50,11 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.Tools.AgenticMemory.MemoryContainerID != "test-container" {
 		t.Errorf("agentic_memory.memory_container_id = %q; want \"test-container\"", cfg.Tools.AgenticMemory.MemoryContainerID)
 	}
-	if !cfg.OpenSearch.DiscoverNodes {
-		t.Error("discover_nodes should be true")
+	if !cfg.OpenSearch.DiscoverNodesOnStart {
+		t.Error("discover_nodes_on_start should be true")
+	}
+	if cfg.OpenSearch.DiscoverNodesInterval != 60*time.Second {
+		t.Errorf("discover_nodes_interval = %v; want 60s", cfg.OpenSearch.DiscoverNodesInterval)
 	}
 	if cfg.OpenSearch.CACertPath != "/certs/ca.crt" {
 		t.Errorf("ca_cert_path = %q", cfg.OpenSearch.CACertPath)
@@ -76,7 +79,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 
 	specKeys := []string{
 		"transport", "host", "port", "log_level", "log_format",
-		"url", "discover_nodes", "username", "password", "no_auth", "ssl_verify",
+		"url", "discover_nodes_on_start", "discover_nodes_interval", "username", "password", "no_auth", "ssl_verify",
 		"ca_cert_path", "timeout", "max_response_size",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
