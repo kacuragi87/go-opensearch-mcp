@@ -43,7 +43,7 @@ func newTestClient(t *testing.T, rawURL string, tweak func(*Config)) *Client {
 }
 
 func TestNewRejectsEmptyURLs(t *testing.T) {
-	if _, err := New(Config{}, nil); err == nil || !strings.Contains(err.Error(), "opensearch.url") {
+	if _, err := New(context.Background(), Config{}, nil); err == nil || !strings.Contains(err.Error(), "opensearch.url") {
 		t.Fatalf("New with no URLs: err = %v; want an error naming opensearch.url", err)
 	}
 }
@@ -204,13 +204,13 @@ func TestCACertPathWithJunkIsRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The SDK rejects a CA bundle it cannot parse when it builds the transport.
-	if _, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: path}, nil); err == nil {
+	if _, err := New(context.Background(), Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: path}, nil); err == nil {
 		t.Fatal("New accepted a CA file that is not a certificate")
 	}
 }
 
 func TestMissingCACertFileIsRejected(t *testing.T) {
-	_, err := New(Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: filepath.Join(t.TempDir(), "absent.crt")}, nil)
+	_, err := New(context.Background(), Config{URL: []string{"http://127.0.0.1:1"}, CACertPath: filepath.Join(t.TempDir(), "absent.crt")}, nil)
 	if err == nil || !strings.Contains(err.Error(), "ca_cert_path") {
 		t.Fatalf("want a ca_cert_path error, got %v", err)
 	}
@@ -234,33 +234,79 @@ func TestContextDeadlineIsATimeout(t *testing.T) {
 	}
 }
 
-// Discovery is pinned off in New even when discover_nodes is true: the SDK
-// only routes through discovered nodes when a Router is installed, so a
-// discovery cycle would be background traffic with no effect on routing.
-// This test pins that a discover_nodes = true config does not generate
-// background requests.
-func TestDiscoverNodesTrueKeepsBackgroundTrafficOff(t *testing.T) {
-	var hits int64
-	var mu sync.Mutex
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// nodesHTTPBody is a valid /_nodes/http body: the SDK's getNodesInfo parses the
+// _nodes metadata envelope and a nodes map, each node needing http.publish_address.
+const nodesHTTPBody = `{
+  "_nodes": {"total": 1, "successful": 1, "failed": 0},
+  "nodes": {
+    "node1": {
+      "name": "node1",
+      "roles": ["data"],
+      "http": {"publish_address": "127.0.0.1:9200"}
+    }
+  }
+}`
+
+// discoveryServer counts /_nodes/http hits separately from other requests and
+// serves a valid discovery body for the discovery path, [] otherwise.
+func discoveryServer(t *testing.T, discoverHits *int64, mu *sync.Mutex) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		hits++
+		if r.URL.Path == "/_nodes/http" {
+			*discoverHits++
+			mu.Unlock()
+			_, _ = io.WriteString(w, nodesHTTPBody)
+			return
+		}
 		mu.Unlock()
 		_, _ = io.WriteString(w, "[]")
 	}))
+}
+
+// discover_nodes_on_start = true issues a one-shot /_nodes/http discovery on
+// start, populating the connection pool.
+func TestDiscoverNodesOnStartIssuesDiscovery(t *testing.T) {
+	var discoverHits int64
+	var mu sync.Mutex
+	srv := discoveryServer(t, &discoverHits, &mu)
 	defer srv.Close()
 
-	c := newTestClient(t, srv.URL, func(c *Config) { c.DiscoverNodes = true })
+	c := newTestClient(t, srv.URL, func(c *Config) { c.DiscoverNodesOnStart = true })
 	if _, err := c.ListIndices(context.Background(), ""); err != nil {
 		t.Fatalf("ListIndices: %v", err)
 	}
-	// A discovery cycle started at New would have hit the server by now.
-	time.Sleep(500 * time.Millisecond)
+	// The on-start discovery runs asynchronously; give it time to fire.
+	time.Sleep(300 * time.Millisecond)
 	mu.Lock()
-	h := hits
+	h := discoverHits
 	mu.Unlock()
-	if h != 1 {
-		t.Errorf("server saw %d requests; want exactly 1 (the ListIndices call)", h)
+	if h < 1 {
+		t.Errorf("server saw %d /_nodes/http requests; want at least 1 (the on-start discovery)", h)
+	}
+}
+
+// discover_nodes_interval starts a recurring discovery loop, not a one-shot.
+func TestDiscoverNodesIntervalRepeatsDiscovery(t *testing.T) {
+	var discoverHits int64
+	var mu sync.Mutex
+	srv := discoveryServer(t, &discoverHits, &mu)
+	defer srv.Close()
+
+	c := newTestClient(t, srv.URL, func(c *Config) {
+		c.DiscoverNodesOnStart = false
+		c.DiscoverNodesInterval = 100 * time.Millisecond
+	})
+	if _, err := c.ListIndices(context.Background(), ""); err != nil {
+		t.Fatalf("ListIndices: %v", err)
+	}
+	// Several ticks must fire within the window.
+	time.Sleep(350 * time.Millisecond)
+	mu.Lock()
+	h := discoverHits
+	mu.Unlock()
+	if h < 2 {
+		t.Errorf("server saw %d /_nodes/http requests; want at least 2 (the recurring loop)", h)
 	}
 }
 
