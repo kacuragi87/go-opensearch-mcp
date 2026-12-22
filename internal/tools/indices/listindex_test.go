@@ -1,10 +1,10 @@
 package indices
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,6 +39,7 @@ type fakeCluster struct {
 	resolveBody    string
 	catExtras      map[string]string
 	lastSearchBody string
+	lastBody       string
 	server         *httptest.Server
 }
 
@@ -52,8 +53,10 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 	t.Helper()
 	fc := &fakeCluster{catStatus: catStatus, catBody: catBody, resolveBody: resolveBody}
 	fc.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reqBody, _ := io.ReadAll(r.Body)
 		fc.mu.Lock()
 		fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery})
+		fc.lastBody = string(reqBody)
 		fc.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -65,10 +68,8 @@ func startCluster(t *testing.T, catStatus int, catBody, resolveBody string) *fak
 		case strings.HasPrefix(r.URL.Path, "/_resolve/index/"):
 			_, _ = w.Write([]byte(fc.resolveBody))
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "_search"):
-			buf := new(bytes.Buffer)
-			_, _ = buf.ReadFrom(r.Body)
 			fc.mu.Lock()
-			fc.lastSearchBody = buf.String()
+			fc.lastSearchBody = string(reqBody)
 			fc.mu.Unlock()
 			_, _ = w.Write([]byte(fc.catExtras[r.URL.Path]))
 		case fc.matchCatExtra(r.URL.Path):
@@ -121,6 +122,51 @@ func (fc *fakeCluster) setCatExtra(path, body string) {
 		fc.catExtras = map[string]string{}
 	}
 	fc.catExtras[path] = body
+}
+
+// body returns the request body the fake cluster received on the most recent
+// request, so a test can assert what a tool sent on a GET (the generated
+// count/explain/msearch tools ride their body on GET).
+func (fc *fakeCluster) body() string {
+	fc.mu.Lock()
+	defer fc.mu.Unlock()
+	return fc.lastBody
+}
+
+// lastRequest returns the most recent recorded request (the cluster/core fake
+// pattern), so a test can assert the method and path a tool hit.
+func (fc *fakeCluster) lastRequest(t *testing.T) recordedRequest {
+	t.Helper()
+	reqs := fc.requests()
+	if len(reqs) == 0 {
+		t.Fatal("no requests recorded")
+	}
+	return reqs[len(reqs)-1]
+}
+
+// callRaw invokes handler the way a tools/call does over the wire: arguments
+// are delivered BOTH as the raw envelope (Params.RawArguments) and decoded into
+// Params.Arguments, exactly as the MCP wire does. The generated tools read their
+// body through GetRawArguments, so the map-only call helpers would exercise the
+// fallback path and lose byte-exactness for integers above 2^53.
+func callRaw(t *testing.T, handler func(context.Context, *client.Client, mcp.CallToolRequest) (*mcp.CallToolResult, error), c *client.Client, args map[string]any) (string, bool) {
+	t.Helper()
+	tcr := mcp.CallToolRequest{}
+	if args != nil {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			t.Fatalf("marshal args: %v", err)
+		}
+		tcr.Params.RawArguments = raw
+		if err := json.Unmarshal(raw, &tcr.Params.Arguments); err != nil {
+			t.Fatalf("unmarshal args: %v", err)
+		}
+	}
+	res, err := handler(context.Background(), c, tcr)
+	if err != nil {
+		t.Fatalf("handler returned a Go error; want an isError result: %v", err)
+	}
+	return textOf(t, res)
 }
 
 // call invokes the handler the way a tools/call does, with arguments as a map.

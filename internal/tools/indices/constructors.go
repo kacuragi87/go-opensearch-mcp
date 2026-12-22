@@ -85,3 +85,21 @@ func NewGetAllocation(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandler
 		return toolGetAllocationHandler(ctx, c, tcr)
 	}
 }
+
+// NewCount builds the CountTool definition and handler. The group has no
+// settings, so cfg is unused — the signature stays uniform for the registry.
+func NewCount(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+	tool := toolCount()
+	return tool, func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolCountHandler(ctx, c, tcr)
+	}
+}
+
+// NewExplain builds the ExplainTool definition and handler. cfg is unused, as
+// in NewCount.
+func NewExplain(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+	tool := toolExplain()
+	return tool, func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolExplainHandler(ctx, c, tcr)
+	}
+}
