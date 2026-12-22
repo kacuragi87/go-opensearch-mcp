@@ -60,7 +60,9 @@ func jsonBody(raw json.RawMessage, present bool) ([]byte, error) {
 			return nil, nil
 		}
 		if !json.Valid([]byte(s)) {
-			return nil, fmt.Errorf("Invalid JSON in body parameter: %s...", truncateForError(s))
+			// The message is Python's verbatim (tool_generator.py:163),
+			// trailing ellipsis included — ST1005 style is waived for it.
+			return nil, fmt.Errorf("Invalid JSON in body parameter: %s...", truncateForError(s)) //nolint:staticcheck // pinned parity message
 		}
 		return []byte(s), nil
 	}
