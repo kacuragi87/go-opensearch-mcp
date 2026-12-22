@@ -30,13 +30,15 @@ makes `TestListTools`' full 47-tool assertion valid.
 - **Core tools**: 2 tools (PPLQuery, GenericOpenSearchApi)
 - **Agentic memory tools**: 7 tools (CreateAgenticMemorySession, AddAgenticMemories, GetAgenticMemory, UpdateAgenticMemory, DeleteAgenticMemoryByID, DeleteAgenticMemoryByQuery, SearchAgenticMemory) — 2 error-form wire tests (CreateAgenticMemorySession, SearchAgenticMemory); the rest are covered by unit tests (the vanilla stand has no ML Commons memory endpoints)
 
-Total: **36 test functions** (34 suite methods + `TestE2ESuite` +
+Total: **41 test functions** (39 suite methods + `TestE2ESuite` +
 `TestSeedDevIndex`), of which 3 suite methods are Skip'd — the three
 plugin-gated tools listed below. Counting only non-skipped tests as coverage:
-31 suite methods exercising 31 of the 47 tools (8 indices + 7 cluster + 14 of
-the 19 search + 2 core, by primary call; the 2 agentic-memory error-form wire
-tests ride the same suite). 14 distinct search tool names appear as primary
-calls; tests/e2e/README.md's "16 of the 19 search tools" is its own counting
+36 suite methods exercising 35 of the 47 tools by primary call — 8 indices +
+7 cluster + 14 of the 19 search + 2 core + 2 agentic-memory error-form wire
+tests + 4 generated (ClusterHealth, Count, Explain, Msearch; Count is called
+twice, with and without a body). The generated-tool coverage lives in
+`coregenerated_test.go`. 14 distinct search tool names appear as primary calls;
+tests/e2e/README.md's "16 of the 19 search tools" is its own counting
 convention (tools exercised inside a func's setup/cleanup) and is left as-is.
 
 ## Skipped tools

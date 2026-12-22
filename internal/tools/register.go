@@ -67,8 +67,9 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 	}
 
 	return []ToolSpec{
-		// core_tools — indices domain: eight reads, of which five are in the
-		// category and three (GetIndexInfo, GetIndexStats, GetSegments,
+		// core_tools — indices domain: eleven reads, of which seven are in the
+		// category (ListIndex, IndexMapping, SearchIndex, GetShards, Count,
+		// Explain, Msearch) and four (GetIndexInfo, GetIndexStats, GetSegments,
 		// GetAllocation) are registered but uncategorized, as in Python.
 		// IndexMapping and SearchIndex carry no MinVersion: Python has no
 		// min_version for them either, so they stay ungated. Count, Explain and
@@ -93,10 +94,12 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 		{Name: indices.ToolNameCount, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewCount)},
 		{Name: indices.ToolNameExplain, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewExplain)},
 		{Name: indices.ToolNameMsearch, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewMsearch)},
-		// core_tools — cluster domain: seven reads, of which none are in the
-		// category (Python leaves them uncategorized); ClusterHealth is the
-		// generated core tool and IS in core_tools. ListClusters carries no
-		// MinVersion, matching Python's no-min_version entry for it.
+		// core_tools — cluster domain: eight reads. ClusterHealth is the
+		// generated core tool and IS in core_tools; the other seven (GetClusterState,
+		// GetNodes, CatNodes, GetNodesHotThreads, GetLongRunningTasks,
+		// GetQueryInsights, ListClusters) are registered but uncategorized, as in
+		// Python. ListClusters carries no MinVersion, matching Python's
+		// no-min_version entry for it.
 		{Name: cluster.ToolNameGetClusterState, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetClusterState)},
 		{Name: cluster.ToolNameGetNodes, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetNodes)},
 		{Name: cluster.ToolNameCatNodes, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewCatNodes)},

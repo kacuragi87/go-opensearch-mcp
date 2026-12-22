@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	mcp "github.com/mark3labs/mcp-go/mcp"
 )
@@ -27,6 +28,11 @@ func TestJsonBody(t *testing.T) {
 		{name: "invalid JSON string", raw: `"{not json"`, wantErr: "Invalid JSON in body parameter:"},
 		// Review Focus 3: the digit run above 2^53 must survive byte-exact.
 		{name: "big integer preserved", raw: `"{\"value\":12345678901234567890}"`, want: `{"value":12345678901234567890}`},
+		// The error message truncates at 100 code points (Python str(body)[:100]),
+		// never mid-UTF-8-rune: a >100-char non-ASCII body keeps whole runes. A
+		// 3-byte rune is used because 100 bytes is not a multiple of 3, so a byte
+		// slice lands mid-rune while a code-point slice does not.
+		{name: "truncation is by code point", raw: "\"" + strings.Repeat("日", 150) + "\"", wantErr: "Invalid JSON in body parameter:"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,6 +44,10 @@ func TestJsonBody(t *testing.T) {
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v; want it to contain %q", err, tc.wantErr)
+				}
+				// The truncated preview must be valid UTF-8 (no mid-rune cut).
+				if !utf8.ValidString(err.Error()) {
+					t.Errorf("error message is not valid UTF-8 (mid-rune truncation): %q", err.Error())
 				}
 				return
 			}

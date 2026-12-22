@@ -122,6 +122,24 @@ func TestMsearchToolWithIndex(t *testing.T) {
 	}
 }
 
+// TestMsearchToolBigIntegerBodyByteExact pins Review Focus 3 at the handler
+// level for the NDJSON path: a big integer inside an array element must survive
+// byte-exact through rawBodyField → ndjsonBody → the wire.
+func TestMsearchToolBigIntegerBodyByteExact(t *testing.T) {
+	fc := startCluster(t, 200, "", "")
+	fc.setCatExtra("/_msearch", `[{"response":{}}]`)
+	_, isErr := callRaw(t, toolMsearchHandler, fc.client(t), map[string]any{
+		"body": []any{map[string]any{"value": json.Number("12345678901234567890")}},
+	})
+	if isErr {
+		t.Fatalf("unexpected tool error")
+	}
+	want := "{\"value\":12345678901234567890}\n"
+	if got := fc.body(); got != want {
+		t.Errorf("request body = %q; want byte-exact NDJSON %q", got, want)
+	}
+}
+
 func TestMsearchToolMissingBody(t *testing.T) {
 	fc := startCluster(t, 200, "", "")
 	_, isErr := callRaw(t, toolMsearchHandler, fc.client(t), map[string]any{})

@@ -42,6 +42,27 @@ func TestCountToolWithIndexAndBody(t *testing.T) {
 	}
 }
 
+// TestCountToolBigIntegerBodyByteExact pins Review Focus 3 at the handler level:
+// a body carrying an integer above 2^53 must reach the wire byte-exact. The raw
+// envelope is the only path that guarantees it — a decoded-map round-trip would
+// turn the value into float64 and corrupt it — so this test fails if rawBodyField
+// ever regresses to reading GetArguments.
+func TestCountToolBigIntegerBodyByteExact(t *testing.T) {
+	fc := startCluster(t, 200, "", "")
+	fc.setCatExtra("/my-index/_count", `{"count":1}`)
+	const bigBody = `{"query":{"term":{"x":{"value":12345678901234567890}}}}`
+	_, isErr := callRaw(t, toolCountHandler, fc.client(t), map[string]any{
+		"index": "my-index",
+		"body":  bigBody,
+	})
+	if isErr {
+		t.Fatalf("unexpected tool error")
+	}
+	if got := fc.body(); got != bigBody {
+		t.Errorf("request body = %q; want byte-exact %q", got, bigBody)
+	}
+}
+
 func TestCountToolInvalidBody(t *testing.T) {
 	fc := startCluster(t, 200, "", "")
 	_, isErr := callRaw(t, toolCountHandler, fc.client(t), map[string]any{

@@ -67,14 +67,16 @@ func jsonBody(raw json.RawMessage, present bool) ([]byte, error) {
 	return raw, nil
 }
 
-// truncateForError renders the first 100 bytes of s for the pinned error
-// message, matching Python's str(body)[:100]. A cut inside a multi-byte rune is
-// acceptable: the message is a diagnostic, and Python slices bytes the same way.
+// truncateForError renders the first 100 code points of s for the pinned error
+// message, matching Python's str(body)[:100], which slices code points. A byte
+// slice (s[:100]) can land mid-UTF-8-rune and emit invalid UTF-8; counting runes
+// keeps the diagnostic well-formed.
 func truncateForError(s string) string {
-	if len(s) <= 100 {
+	r := []rune(s)
+	if len(r) <= 100 {
 		return s
 	}
-	return s[:100]
+	return string(r[:100])
 }
 
 // ndjsonBody finalizes the body for Msearch (Python process_body's MsearchTool
