@@ -31,6 +31,9 @@ read-only inputs.
 
 ## Memory (comem)
 
+- comem is the Cognitive Memory tool agents use in this repo
+  ([gitverse.ru/llms/comem](https://gitverse.ru/llms/comem)); install it before
+  working with the memory records.
 - After each completed step (task implemented, reviewed, committed), record **one
   decision/point record per meaningful choice** into comem — not a raw run log. A record
   carries: the decision, the why, evidence (file:line, measured output) when a library or

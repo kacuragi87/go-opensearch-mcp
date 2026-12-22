@@ -31,8 +31,13 @@ features that the vanilla OpenSearch testcontainer does not have:
 These tools have unit tests that verify their handler logic; e2e coverage is
 not possible without a cluster that has the plugins.
 
-The e2e suite covers 16 of the 19 search tools, all 8 indices tools, all 7
-cluster tools, and both core tools (PPLQuery accepts the absent-plugin error
-form; GenericOpenSearchApi hits /_cluster/health). Of the 7 agentic memory
-tools, two get error-form wire tests (see the note above); the rest are
-covered by unit tests.
+The e2e suite exercises 14 of the 19 search tools over the wire, all 8
+indices tools, all 7 cluster tools, and both core tools (PPLQuery accepts
+the absent-plugin error form; GenericOpenSearchApi hits /_cluster/health).
+Of the 7 agentic memory tools, two get error-form wire tests (see the note
+above); the rest are covered by unit tests.
+
+GetExperimentTool and DeleteExperimentTool have no e2e test: the
+create-experiment test builds an experiment and cleans up its dependencies
+(query set, search configuration, judgment list) but never fetches or
+deletes the experiment itself; their handler logic is unit-tested.

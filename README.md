@@ -95,6 +95,13 @@ tools = ["GenericOpenSearchApiTool"]
 
 See `config.toml.example` for a fully commented copy of every available key.
 
+### HTTP endpoints
+
+With `transport = "http"`, a single listener carries the whole surface:
+`/mcp` (the stateless streamable MCP endpoint), `/health/liveness` and
+`/health/readiness` (container probes), and `/metrics` (Prometheus
+exposition).
+
 ### Running with Docker
 
 The image's entrypoint is the binary, so a deployment is a mounted config
@@ -171,6 +178,11 @@ connected to. A probe that fails skips the gate entirely (fail-open):
 the full catalog is served, and each tool's per-call version check
 remains as defense (it too fail-opens while the version stays unknown).
 
+One deliberate deviation from the Python registry: `GetShardsTool` has no
+`min_version` in Python, while this server gates it at 1.0.0. The two agree
+on every real cluster (there is no pre-1.0.0 OpenSearch); the gap is
+paper-only, pinned by `TestRegistryMinVersions`.
+
 ### Configuration
 
 TOML `[tools]` block:
@@ -201,8 +213,7 @@ reads `max_size_limit`. This server exposes `max_size_limit` only as
 
 ### Unported Python configuration keys
 
-`OPENSEARCH_QUERY_TIMEOUT` (cancel_after_time_interval), mTLS client
-certificates, dynamic per-call connection arguments, multi-cluster mode, and
+Dynamic per-call connection arguments, multi-cluster mode, and
 the AWS/memory tool groups are not ported (see the tool-group notes above).
 
 ### LogPatternAnalysisTool is not implemented
@@ -241,9 +252,14 @@ semantic-enrichment dependency.
 ## Development
 
 ```bash
+make all             # lint + deps + test + build (the same job CI runs)
 go test ./...        # local tests; e2e skips without Docker
 go test ./tests/e2e  # e2e suite (testcontainers, needs Docker)
 ```
+
+CI (`.github/workflows/ci.yml`) runs `make all` on every push and PR, with
+the Go version pinned from `go.mod`; e2e runs inside `test` on Docker-equipped
+runners.
 
 ### Mutation testing
 
