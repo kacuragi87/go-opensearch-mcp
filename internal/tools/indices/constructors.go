@@ -103,3 +103,12 @@ func NewExplain(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandlerFunc) 
 		return toolExplainHandler(ctx, c, tcr)
 	}
 }
+
+// NewMsearch builds the MsearchTool definition and handler. cfg is unused, as
+// in NewCount.
+func NewMsearch(c *client.Client, cfg Config) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+	tool := toolMsearch()
+	return tool, func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolMsearchHandler(ctx, c, tcr)
+	}
+}
