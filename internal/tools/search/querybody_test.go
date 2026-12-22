@@ -69,6 +69,23 @@ func TestQueryBodyBytes(t *testing.T) {
 			t.Error("expected error for invalid JSON")
 		}
 	})
+
+	// The fallback path (no raw envelope) must treat a nil query_body as absent,
+	// returning the match_all default. This catches mutations of the
+	// !ok || v == nil guard (AND instead of OR would skip the default for a nil
+	// value present in the map).
+	t.Run("fallback nil query_body returns default", func(t *testing.T) {
+		tcr := mcp.CallToolRequest{}
+		tcr.Params.Arguments = map[string]any{"query_body": nil}
+		// No RawArguments — forces the fallback (map) path.
+		got, err := queryBodyBytes(tcr)
+		if err != nil {
+			t.Fatalf("queryBodyBytes: %v", err)
+		}
+		if string(got) != `{"query":{"match_all":{}}}` {
+			t.Errorf("got = %q; want the match_all default for nil query_body in the fallback path", got)
+		}
+	})
 }
 
 // newCallToolRequest builds a CallToolRequest with the given arguments, using

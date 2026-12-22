@@ -1,6 +1,7 @@
 package search
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -143,6 +144,87 @@ func TestDeleteExperiment(t *testing.T) {
 		}
 		if text != "Experiment exp-1 deleted:\n{\"result\":\"deleted\"}" {
 			t.Errorf("text = %q; want %q", text, "Experiment exp-1 deleted:\n{\"result\":\"deleted\"}")
+		}
+	})
+}
+
+// TestCreateExperimentValidation pins the validation branches for
+// POINTWISE_EVALUATION and HYBRID_OPTIMIZER: exactly 1 config ID required,
+// judgment_list_ids required and non-empty, and judgmentList added to the body.
+// These catch the mutations of the len(configIDs) != 1, judgmentListIDsStr == ""
+// and experimentType == || && guards.
+func TestCreateExperimentValidation(t *testing.T) {
+	t.Run("POINTWISE with 2 configs errors", func(t *testing.T) {
+		fc := startCluster(t, "3.10.1", map[string]string{})
+		c := fc.client(t)
+		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             "qs-1",
+			"search_configuration_ids": `["c1","c2"]`,
+			"experiment_type":          "POINTWISE_EVALUATION",
+			"judgment_list_ids":        `["jl-1"]`,
+		})
+		if !isErr {
+			t.Error("expected validation error for POINTWISE with 2 configs (requires exactly 1)")
+		}
+	})
+
+	t.Run("POINTWISE happy path includes judgmentList", func(t *testing.T) {
+		fc := startCluster(t, "3.10.1", map[string]string{
+			"/_plugins/_search_relevance/experiments": `{"experiment_id":"exp-1"}`,
+		})
+		c := fc.client(t)
+		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             "qs-1",
+			"search_configuration_ids": `["c1"]`,
+			"experiment_type":          "POINTWISE_EVALUATION",
+			"judgment_list_ids":        `["jl-1","jl-2"]`,
+		})
+		if isErr {
+			t.Error("unexpected error for valid POINTWISE")
+		}
+		// Verify the request body includes judgmentList.
+		last := fc.lastRequest(t)
+		if !strings.Contains(last.Body, `"judgmentList":["jl-1","jl-2"]`) {
+			t.Errorf("body = %q; want judgmentList in the body", last.Body)
+		}
+	})
+
+	t.Run("HYBRID happy path includes judgmentList", func(t *testing.T) {
+		fc := startCluster(t, "3.10.1", map[string]string{
+			"/_plugins/_search_relevance/experiments": `{"experiment_id":"exp-1"}`,
+		})
+		c := fc.client(t)
+		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             "qs-1",
+			"search_configuration_ids": `["c1"]`,
+			"experiment_type":          "HYBRID_OPTIMIZER",
+			"judgment_list_ids":        `["jl-1"]`,
+		})
+		if isErr {
+			t.Error("unexpected error for valid HYBRID")
+		}
+		last := fc.lastRequest(t)
+		if !strings.Contains(last.Body, `"judgmentList":["jl-1"]`) {
+			t.Errorf("body = %q; want judgmentList in the body", last.Body)
+		}
+	})
+
+	t.Run("PAIRWISE does not include judgmentList", func(t *testing.T) {
+		fc := startCluster(t, "3.10.1", map[string]string{
+			"/_plugins/_search_relevance/experiments": `{"experiment_id":"exp-1"}`,
+		})
+		c := fc.client(t)
+		_, isErr := call(t, toolCreateExperimentHandler, c, map[string]any{
+			"query_set_id":             "qs-1",
+			"search_configuration_ids": `["c1","c2"]`,
+			"experiment_type":          "PAIRWISE_COMPARISON",
+		})
+		if isErr {
+			t.Error("unexpected error for valid PAIRWISE")
+		}
+		last := fc.lastRequest(t)
+		if strings.Contains(last.Body, "judgmentList") {
+			t.Errorf("body = %q; want NO judgmentList for PAIRWISE", last.Body)
 		}
 	})
 }

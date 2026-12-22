@@ -141,3 +141,23 @@ func TestSearchIndexObjectDSLBigIntegerPrecision(t *testing.T) {
 		t.Errorf("search body = %q; want the big integer byte-identical", fc.lastSearchBody)
 	}
 }
+
+// TestSearchIndexStringDSLRawEnvelope pins that a query_dsl delivered as a JSON
+// string (the raw-envelope form) is validated and passed through byte-exactly.
+// This catches the mutation of the len(q) > 0 && q[0] == '"' guard in
+// queryDSLBytes — if inverted, the string form would not be recognized.
+func TestSearchIndexStringDSLRawEnvelope(t *testing.T) {
+	fc := startCluster(t, http.StatusOK, "", "")
+	fc.setCatExtra("/my-index/_search", `{"took":1,"hits":{"hits":[]}}`)
+	// Use callSearchRaw to force the raw-envelope path (not the decoded map).
+	_, isErr := callSearchRaw(t, fc.client(t), map[string]any{
+		"index":     "my-index",
+		"query_dsl": `{"match":{"title":"x"}}`, // string form, not object
+	})
+	if isErr {
+		t.Fatal("unexpected tool error for string-form query_dsl")
+	}
+	if !fc.lastSearchBodyContains(`"match"`) {
+		t.Errorf("search body = %q; want the match query", fc.lastSearchBody)
+	}
+}

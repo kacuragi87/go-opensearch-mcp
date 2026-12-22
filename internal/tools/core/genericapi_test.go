@@ -36,8 +36,12 @@ func TestGenericOpenSearchAPIQueryParams(t *testing.T) {
 	if isError {
 		t.Fatalf("tool error: %s", text)
 	}
-	if !strings.Contains(text, " with query params: {size:5}") {
-		t.Errorf("text = %q; want the query-params suffix", text)
+	// The full message must carry the "OpenSearch API Response (METHOD path)"
+	// prefix AND the query-params suffix. A mutation of message += to message =
+	// would drop the prefix; this full-equality check catches it.
+	want := "OpenSearch API Response (GET /dev/_search) with query params: {size:5}:\n{\"hits\":{\"hits\":[]}}"
+	if text != want {
+		t.Errorf("text = %q; want %q", text, want)
 	}
 	if last := fc.lastRequest(t); last.Query != "size=5" {
 		t.Errorf("query = %q; want size=5", last.Query)
@@ -277,5 +281,74 @@ func TestGenericOpenSearchAPIQueryParamsNotObject(t *testing.T) {
 	})
 	if !isError {
 		t.Fatalf("text = %q; want a tool error", text)
+	}
+}
+
+// TestGenericOpenSearchAPIEmptyQueryParams pins that an empty query_params
+// object ({} or null) is treated as no query params, not as a param with an
+// empty value. This catches mutations of the len(q) == 0 / string(q) == "null"
+// guard in queryParams.
+func TestGenericOpenSearchAPIEmptyQueryParams(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+
+	// Empty object: no query params in the message, no query string on the wire.
+	text, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":         "/_cat/indices",
+		"query_params": map[string]any{},
+	})
+	if isError {
+		t.Fatalf("tool error: %s", text)
+	}
+	if strings.Contains(text, "with query params") {
+		t.Errorf("text = %q; want no query-params suffix for an empty object", text)
+	}
+	if last := fc.lastRequest(t); last.Query != "" {
+		t.Errorf("query = %q; want empty for an empty object", last.Query)
+	}
+
+	// Null query_params: same — no query params.
+	text2, isError2 := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":         "/_cat/indices",
+		"query_params": nil,
+	})
+	if isError2 {
+		t.Fatalf("tool error: %s", text2)
+	}
+	if strings.Contains(text2, "with query params") {
+		t.Errorf("text = %q; want no query-params suffix for null", text2)
+	}
+}
+
+// TestGenericOpenSearchAPIEmptyBody pins that an empty body (empty object or
+// null) is treated as no body, not as a body with empty content. This catches
+// mutations of the len(b) == 0 / string(b) == "null" guard in bodyBytes.
+func TestGenericOpenSearchAPIEmptyBody(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+
+	// Null body: no body sent.
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":   "/_cat/indices",
+		"method": "POST",
+		"body":   nil,
+	})
+	if isError {
+		t.Fatalf("tool error")
+	}
+	if last := fc.lastRequest(t); last.Body != "" {
+		t.Errorf("body = %q; want empty for null body", last.Body)
+	}
+}
+
+// TestGenericOpenSearchAPIHeadersNil pins that a nil headers value is treated
+// as no headers, not as an error or a crash. This catches mutations of the
+// !ok || v == nil guard in headersMap.
+func TestGenericOpenSearchAPIHeadersNil(t *testing.T) {
+	fc := startCluster(t, "", map[string]string{"/_cat/indices": `[]`})
+	_, isError := call(t, toolGenericOpenSearchAPIHandler, fc.client(t), map[string]any{
+		"path":    "/_cat/indices",
+		"headers": nil,
+	})
+	if isError {
+		t.Fatalf("tool error for nil headers")
 	}
 }

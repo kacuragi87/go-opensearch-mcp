@@ -1,7 +1,9 @@
 package search
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -24,11 +26,19 @@ func opensearchConfigFor(url string) client.Config {
 // fakeCluster is an httptest stand-in for a cluster, adapted from the indices
 // package's fakeCluster: GET / answers the version probe and cluster name,
 // every other path answers the body registered for it in bodies (text bodies
-// allowed).
+// allowed). Requests are recorded in seen for assertions on method/path/query/body.
 type fakeCluster struct {
 	bodies  map[string]string
 	version string
 	server  *httptest.Server
+	seen    []recordedRequest
+}
+
+type recordedRequest struct {
+	Method string
+	Path   string
+	Query  string
+	Body   string
 }
 
 // startCluster builds a fake cluster answering GET / with the given version
@@ -45,6 +55,16 @@ func startCluster(t *testing.T, version string, bodies map[string]string) *fakeC
 }
 
 func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
+	// Record the request for assertions.
+	var bodyStr string
+	if r.Body != nil {
+		buf := new(bytes.Buffer)
+		_, _ = buf.ReadFrom(r.Body)
+		bodyStr = buf.String()
+		r.Body = io.NopCloser(bytes.NewReader([]byte(bodyStr)))
+	}
+	fc.seen = append(fc.seen, recordedRequest{r.Method, r.URL.Path, r.URL.RawQuery, bodyStr})
+
 	body, ok := fc.bodies[r.URL.Path]
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/" {
@@ -56,6 +76,15 @@ func (fc *fakeCluster) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, _ = w.Write([]byte(body))
+}
+
+// lastRequest returns the most recently recorded request.
+func (fc *fakeCluster) lastRequest(t *testing.T) recordedRequest {
+	t.Helper()
+	if len(fc.seen) == 0 {
+		t.Fatal("no requests recorded")
+	}
+	return fc.seen[len(fc.seen)-1]
 }
 
 func (fc *fakeCluster) client(t *testing.T) *client.Client {
