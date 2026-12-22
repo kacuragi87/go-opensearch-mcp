@@ -113,6 +113,28 @@ func TestRegistryDefaultFilter(t *testing.T) {
 	}
 }
 
+// TestRegistryEnableUncategorizedByName pins Review Focus 4's enable-by-name
+// leg through the registry, as a deployment actually runs it: the default
+// core_tools category plus an uncategorized read named in enabled_tools. The
+// named read appears (it was absent by default — see TestRegistryDefaultFilter).
+func TestRegistryEnableUncategorizedByName(t *testing.T) {
+	s := mcpgo.NewMCPServer("test", "dev")
+	cats := []string{"core_tools"}
+	tools.Register(s, newTestClient(t), tools.Config{
+		AllowWrite:        true,
+		EnabledCategories: &cats,
+		EnabledTools:      []string{cluster.ToolNameGetClusterState},
+	}, nil, nil)
+
+	listed := s.ListTools()
+	if _, ok := listed[cluster.ToolNameGetClusterState]; !ok {
+		t.Errorf("GetClusterStateTool not registered despite enabled_tools naming it")
+	}
+	if len(listed) != 10 {
+		t.Errorf("registered %d tools; want 10 (9 core_tools + the enabled uncategorized read)", len(listed))
+	}
+}
+
 // TestRegistryFullCatalog registers the full catalog: the all-enabled regex
 // config yields all 47 tools. The fake cluster answers 3.10.1 and the gate gets
 // that version, so the happy path runs through the existing assertions.
