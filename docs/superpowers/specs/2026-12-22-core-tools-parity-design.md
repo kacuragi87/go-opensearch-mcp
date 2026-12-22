@@ -36,7 +36,9 @@ Python. Nothing is removed from the registry.
   (core_tools, memory, search_relevance, agentic_memory, observability, skills, analytics),
   membership = ported tools only.
 - Update every test count, doc, and example that encodes the old shape (catalog 43 → 47;
-  default visible 16 → 9).
+  default visible 16 → 9). Known non-test sites: `internal/cli/run.go` (hardcoded
+  `ConfigLoaded(..., 43, 0)` + comment), `internal/tools/doc.go`, comments in
+  `internal/tools/register.go` and `internal/tools/filter.go` — grep for 43/16 to catch the rest.
 - `go test ./...` green; `go vet` and `gofmt` clean.
 
 ## Non-goals
@@ -112,8 +114,9 @@ Tool names derive as the generator does: group name parts title-cased, joined, `
 
 `select_endpoint` (tool_generator.py ~174) stable-sorts the endpoints by the number of supplied
 path parameters (descending) and returns the first whose path parameters are all supplied.
-Because `get:` precedes `post:` under every path in the spec file and the sort preserves file
-order for ties, the GET variant always wins:
+"Supplied" means non-empty: `valid_params` excludes `''`/`None`, so an empty `index` falls back
+to the no-index endpoint — never `GET //_count`. Because `get:` precedes `post:` under every
+path in the spec file and the sort preserves file order for ties, the GET variant always wins:
 
 - CountTool: index given → `GET /{index}/_count`; else `GET /_count`.
 - MsearchTool: index given → `GET /{index}/_msearch`; else `GET /_msearch`.
@@ -232,8 +235,10 @@ Uncategorized in Python (registered, invisible by default): the 11 tools listed 
 - **Client wrapper tests:** method+path per shape, body present on GET, index/id escaping, no
   query string.
 - **filter_test.go:** core_tools = the 9 Python tools; memory/skills empty; analytics =
-  [PPLQueryTool]; the 11 tools stamp no category (`_meta` absent); distinct-tool count 47;
-  per-category counts.
+  [PPLQueryTool]; the 11 tools stamp no category (`_meta` absent) and appear in no built-in
+  category map — the distinct count across the category maps is 36 (9+19+7+1; PPLQueryTool sits
+  in both observability and analytics and counts once), while the 47-tool catalog size is pinned
+  by register_test.go; per-category counts.
 - **register_test.go:** catalog 47; default filter → exactly the 9 core tools; write-filter
   arithmetic (47 − 16 write-only = 31; allow_write_categories → 47 − 5 = 42); full-catalog via
   regex.
