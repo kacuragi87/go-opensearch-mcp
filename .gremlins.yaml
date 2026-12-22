@@ -1,0 +1,6 @@
+unleash:
+  exclude-files:
+    - tests/e2e
+  threshold:
+    efficacy: 80
+    mutant-coverage: 90
