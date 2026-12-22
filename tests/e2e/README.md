@@ -31,9 +31,13 @@ features that the vanilla OpenSearch testcontainer does not have:
 These tools have unit tests that verify their handler logic; e2e coverage is
 not possible without a cluster that has the plugins.
 
-The e2e suite exercises 14 of the 19 search tools over the wire, all 8
-indices tools, all 7 cluster tools, and both core tools (PPLQuery accepts
-the absent-plugin error form; GenericOpenSearchApi hits /_cluster/health).
+The e2e suite exercises 14 of the 19 search tools over the wire, all 7
+hand-written indices tools (the other 4 — Count, Explain, Msearch and the
+cluster ClusterHealth — are the generated core tools, covered below), all 7
+cluster tools, both core tools (PPLQuery accepts the absent-plugin error form;
+GenericOpenSearchApi hits /_cluster/health), and the four generated core tools
+(ClusterHealth, Count, Explain, Msearch — five methods in
+`coregenerated_test.go`, Count called with and without a body).
 Of the 7 agentic memory tools, two get error-form wire tests (see the note
 above); the rest are covered by unit tests.
 
