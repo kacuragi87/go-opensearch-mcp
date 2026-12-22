@@ -31,6 +31,10 @@ import (
 type Client struct {
 	api *opensearchapi.Client
 
+	// queryTimeout, when non-zero, is sent as cancel_after_time_interval on
+	// every _search request (see Config.QueryTimeout).
+	queryTimeout time.Duration
+
 	// versionMu guards the version cache. version is nil until a probe succeeds,
 	// and versionWait is non-nil only while a probe is in flight; both invariants
 	// are documented on ClusterVersion. lastErr caches the last probe failure so
@@ -67,6 +71,18 @@ type Config struct {
 	// MaxResponseSize caps the response body in bytes; 0 means no cap
 	// (Python's OPENSEARCH_MAX_RESPONSE_SIZE default is also unlimited).
 	MaxResponseSize int64 `toml:"max_response_size"`
+	// QueryTimeout, when non-zero, is sent as the cancel_after_time_interval
+	// query param on every _search request (Python's OPENSEARCH_QUERY_TIMEOUT,
+	// helper.py:138-142). It bounds how long a single search may run server-side;
+	// 0 (default) sends no param, matching Python's unset behaviour.
+	QueryTimeout time.Duration `toml:"query_timeout"`
+	// ClientCertPath and ClientKeyPath name the PEM client certificate and its
+	// private key for mTLS to the cluster (Python's OPENSEARCH_CLIENT_CERT_PATH /
+	// OPENSEARCH_CLIENT_KEY_PATH, client.py:429-430). Both must be set together;
+	// the pair is loaded into the transport's TLSClientConfig.Certificates. Empty
+	// (default) means no client certificate is presented.
+	ClientCertPath string `toml:"client_cert_path"`
+	ClientKeyPath  string `toml:"client_key_path"`
 }
 
 // New builds the SDK client from ctx, cfg and log. ctx bounds the SDK's
@@ -133,6 +149,23 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Client, error) {
 		tlsCfg.RootCAs = pool
 	}
 
+	// mTLS client certificate: load the cert+key pair into the transport's
+	// TLSClientConfig.Certificates so the client presents it during the handshake
+	// (Python's OPENSEARCH_CLIENT_CERT_PATH / OPENSEARCH_CLIENT_KEY_PATH). Both
+	// keys must be set together — a cert without a key (or vice versa) is a
+	// misconfiguration the operator must fix, not a silent half-setup.
+	if (cfg.ClientCertPath == "") != (cfg.ClientKeyPath == "") {
+		return nil, fmt.Errorf("opensearch.client_cert_path and opensearch.client_key_path must be set together")
+	}
+	if cfg.ClientCertPath != "" {
+		cert, err := tls.LoadX509KeyPair(cfg.ClientCertPath, cfg.ClientKeyPath)
+		if err != nil {
+			return nil, fmt.Errorf("opensearch.client_cert_path/client_key_path %q/%q cannot be loaded: %w",
+				cfg.ClientCertPath, cfg.ClientKeyPath, err)
+		}
+		tlsCfg.Certificates = append(tlsCfg.Certificates, cert)
+	}
+
 	transport := &http.Transport{
 		TLSClientConfig: tlsCfg,
 	}
@@ -182,7 +215,8 @@ func New(ctx context.Context, cfg Config, log *slog.Logger) (*Client, error) {
 	}
 
 	return &Client{
-		api: api,
+		api:          api,
+		queryTimeout: cfg.QueryTimeout,
 	}, nil
 }
 

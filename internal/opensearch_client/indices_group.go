@@ -3,7 +3,10 @@ package opensearch_client
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"time"
 
+	opensearch "github.com/opensearch-project/opensearch-go/v4"
 	"github.com/opensearch-project/opensearch-go/v4/opensearchapi"
 )
 
@@ -78,16 +81,55 @@ func (c *Client) CatAllocationRaw(ctx context.Context) ([]byte, error) {
 // SearchRaw runs POST /{index}/_search with the given request body and returns
 // the raw response body. The caller owns the query JSON; the wrapper only
 // routes it.
+//
+// When Config.QueryTimeout is non-zero, cancel_after_time_interval is appended
+// as a query param (Python's OPENSEARCH_QUERY_TIMEOUT, helper.py:138-142). The
+// SDK's generated SearchParams has no field for it (it exists only in the
+// OpenAPI spec, never generated into Go), so the param is injected through a
+// thin request wrapper rather than the typed SearchReq.
+//
+// This path returns the raw body without the SDK's PartialFailures check: a
+// search with shard-level failures (_shards.failed > 0) is returned as-is, the
+// failures visible in the _shards field of the body. This matches Python, whose
+// search_index returns the response without raising on partial shard failures.
 func (c *Client) SearchRaw(ctx context.Context, index string, body []byte) ([]byte, error) {
-	req := opensearchapi.SearchReq{
-		Indices: []string{index},
-		Body:    bytes.NewReader(body),
+	req := searchReqWithCancel{
+		SearchReq: opensearchapi.SearchReq{
+			Indices: []string{index},
+			Body:    bytes.NewReader(body),
+		},
+		cancelAfter: c.queryTimeout,
 	}
-	resp, err := do(ctx, func(ctx context.Context) (*opensearchapi.SearchResp, error) {
-		return c.api.Search(ctx, &req)
+	resp, err := doRaw(ctx, func(ctx context.Context) (*opensearch.Response, error) {
+		return opensearch.Do(ctx, c.api.Client, http.MethodPost, req, &opensearchapi.SearchResp{})
 	})
 	if err != nil {
 		return nil, err
 	}
-	return resp.Inspect().Response.HijackBody(), nil
+	// Do populated rawBody (dataPointer non-nil) and rewound Body; HijackBody
+	// transfers the buffered bytes to the caller without a second read.
+	return resp.HijackBody(), nil
+}
+
+// searchReqWithCancel wraps an opensearchapi.SearchReq and appends
+// cancel_after_time_interval to the built request's query when cancelAfter is
+// non-zero. The SDK's SearchReq.GetRequest builds params from its Params
+// struct, which has no field for this param, so the wrapper post-processes the
+// request instead.
+type searchReqWithCancel struct {
+	opensearchapi.SearchReq
+	cancelAfter time.Duration
+}
+
+func (r searchReqWithCancel) GetRequest(method string) (*http.Request, error) {
+	req, err := r.SearchReq.GetRequest(method)
+	if err != nil {
+		return nil, err
+	}
+	if r.cancelAfter > 0 {
+		q := req.URL.Query()
+		q.Set("cancel_after_time_interval", r.cancelAfter.String())
+		req.URL.RawQuery = q.Encode()
+	}
+	return req, nil
 }

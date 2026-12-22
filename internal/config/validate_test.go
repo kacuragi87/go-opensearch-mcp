@@ -4,6 +4,7 @@ import (
 	indices "github.com/kacuragi87/go-opensearch-mcp/internal/tools/indices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kacuragi87/go-opensearch-mcp/internal/tools"
 )
@@ -90,6 +91,38 @@ func TestValidateRejectsNonPositiveTimeout(t *testing.T) {
 	cfg.OpenSearch.Timeout = 0
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected error for zero timeout")
+	}
+}
+
+// TestValidateRejectsNegativeQueryTimeout pins the query_timeout guard: a
+// negative duration is a misconfiguration, not "no timeout".
+func TestValidateRejectsNegativeQueryTimeout(t *testing.T) {
+	cfg := validConfig()
+	cfg.OpenSearch.QueryTimeout = -time.Second
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "query_timeout") {
+		t.Fatalf("want a query_timeout error, got %v", err)
+	}
+}
+
+// TestValidateRejectsHalfMTLSConfig pins the mTLS pair rule: a client cert
+// without a key (or vice versa) is a misconfiguration the operator must fix, so
+// Validate names it at startup rather than letting client.New fail later.
+func TestValidateRejectsHalfMTLSConfig(t *testing.T) {
+	cfg := validConfig()
+	cfg.OpenSearch.ClientCertPath = "/certs/client.crt"
+	// ClientKeyPath left empty.
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "client_cert_path") {
+		t.Fatalf("want a client_cert_path/client_key_path error, got %v", err)
+	}
+
+	cfg = validConfig()
+	cfg.OpenSearch.ClientKeyPath = "/certs/client.key"
+	// ClientCertPath left empty.
+	err = cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "client_key_path") {
+		t.Fatalf("want a client_cert_path/client_key_path error, got %v", err)
 	}
 }
 

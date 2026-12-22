@@ -2,11 +2,17 @@ package opensearch_client
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"io"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -214,6 +220,145 @@ func TestMissingCACertFileIsRejected(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "ca_cert_path") {
 		t.Fatalf("want a ca_cert_path error, got %v", err)
 	}
+}
+
+// TestClientCertIsLoaded pins the mTLS feature: when ClientCertPath and
+// ClientKeyPath are set, the client loads the cert pair and presents it during
+// the TLS handshake, so a server that requires a client certificate accepts the
+// connection (Python's OPENSEARCH_CLIENT_CERT_PATH / OPENSEARCH_CLIENT_KEY_PATH,
+// client.py:429-430). The test builds a real CA + server cert + client cert,
+// runs a TLS server that verifies client certs, and asserts the connection
+// succeeds only when the client cert is configured.
+func TestClientCertIsLoaded(t *testing.T) {
+	ca, caCert := newTestCA(t)
+	serverCert, _ := newTestCert(t, ca, caCert, "server")
+	clientCert, clientKey := newTestCert(t, ca, caCert, "client")
+
+	// A TLS server that requires and verifies client certificates against the CA.
+	clientCAPool := x509.NewCertPool()
+	clientCAPool.AddCert(caCert)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "[]")
+	}))
+	srv.TLS = &tls.Config{
+		Certificates: []tls.Certificate{serverCert},
+		ClientCAs:    clientCAPool,
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+	}
+	srv.StartTLS()
+	defer srv.Close()
+
+	// Write the client cert and key to disk and point the config at them.
+	clientCertPath, clientKeyPath := writeClientKeyPairPEM(t, clientCert, clientKey)
+
+	t.Run("client cert presented and accepted", func(t *testing.T) {
+		c := newTestClient(t, srv.URL, func(c *Config) {
+			c.SSLVerify = true
+			c.CACertPath = writeCertPEM(t, caCert)
+			c.ClientCertPath = clientCertPath
+			c.ClientKeyPath = clientKeyPath
+		})
+		if _, err := c.ListIndices(context.Background(), ""); err != nil {
+			t.Fatalf("ListIndices with a client cert: %v", err)
+		}
+	})
+
+	t.Run("no client cert is rejected by the server", func(t *testing.T) {
+		c := newTestClient(t, srv.URL, func(c *Config) {
+			c.SSLVerify = true
+			c.CACertPath = writeCertPEM(t, caCert)
+			// No ClientCertPath/ClientKeyPath.
+		})
+		if _, err := c.ListIndices(context.Background(), ""); err == nil {
+			t.Fatal("want a TLS error when no client cert is presented")
+		}
+	})
+}
+
+// newTestCA generates a self-signed CA certificate and key for tests.
+func newTestCA(t *testing.T) (ed25519.PrivateKey, *x509.Certificate) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{Organization: []string{"test-ca"}},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return priv, cert
+}
+
+// newTestCert signs a leaf certificate for the given name with the CA.
+func newTestCert(t *testing.T, caKey ed25519.PrivateKey, caCert *x509.Certificate, name string) (tls.Certificate, ed25519.PrivateKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{Organization: []string{"test-" + name}},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		DNSNames:     []string{"localhost"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, pub, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	keyBytes, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes})
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert, priv
+}
+
+// writeClientKeyPairPEM writes the client certificate and its private key to
+// two separate PEM files and returns their paths.
+func writeClientKeyPairPEM(t *testing.T, cert tls.Certificate, key ed25519.PrivateKey) (string, string) {
+	t.Helper()
+	certPath := filepath.Join(t.TempDir(), "client.crt")
+	keyPath := filepath.Join(t.TempDir(), "client.key")
+
+	var certBuf strings.Builder
+	for _, b := range cert.Certificate {
+		certBuf.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: b}))
+	}
+	if err := os.WriteFile(certPath, []byte(certBuf.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes})
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return certPath, keyPath
 }
 
 // A caller's deadline must surface as a timeout the metrics layer counts:

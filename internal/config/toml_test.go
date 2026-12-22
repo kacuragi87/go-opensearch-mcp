@@ -28,6 +28,9 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.Timeout != 45*time.Second {
 		t.Errorf("timeout = %v; want 45s", cfg.OpenSearch.Timeout)
 	}
+	if cfg.OpenSearch.QueryTimeout != 10*time.Second {
+		t.Errorf("query_timeout = %v; want 10s", cfg.OpenSearch.QueryTimeout)
+	}
 	if cfg.OpenSearch.MaxResponseSize != 1048576 {
 		t.Errorf("max_response_size = %d; want 1048576", cfg.OpenSearch.MaxResponseSize)
 	}
@@ -59,6 +62,12 @@ func TestLoadFullFile(t *testing.T) {
 	if cfg.OpenSearch.CACertPath != "/certs/ca.crt" {
 		t.Errorf("ca_cert_path = %q", cfg.OpenSearch.CACertPath)
 	}
+	if cfg.OpenSearch.ClientCertPath != "/certs/client.crt" {
+		t.Errorf("client_cert_path = %q", cfg.OpenSearch.ClientCertPath)
+	}
+	if cfg.OpenSearch.ClientKeyPath != "/certs/client.key" {
+		t.Errorf("client_key_path = %q", cfg.OpenSearch.ClientKeyPath)
+	}
 	if !equalSlices(cfg.Tools.DisabledTools, []string{indices.ToolNameGetSegments}) {
 		t.Errorf("disabled_tools = %v", cfg.Tools.DisabledTools)
 	}
@@ -80,7 +89,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 	specKeys := []string{
 		"transport", "host", "port", "log_level", "log_format",
 		"url", "discover_nodes_on_start", "discover_nodes_interval", "username", "password", "no_auth", "ssl_verify",
-		"ca_cert_path", "timeout", "max_response_size",
+		"ca_cert_path", "client_cert_path", "client_key_path", "timeout", "query_timeout", "max_response_size",
 		"enabled_categories", "disabled_categories", "disabled_tools",
 		"enabled_tools", "disabled_tools_regex", "enabled_tools_regex",
 		"allow_write", "tools",

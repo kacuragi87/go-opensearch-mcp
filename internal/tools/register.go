@@ -70,6 +70,15 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 		// core_tools — indices domain: eight reads. IndexMapping and
 		// SearchIndex carry no MinVersion: Python has no min_version for
 		// them either, so they stay ungated.
+		//
+		// GetShardsTool is a deliberate deviation from the Python registry:
+		// Python's GetShardsTool entry (tools.py:1012-1019) has NO min_version
+		// key, and is_tool_compatible defaults a missing min_version to 0.0.0
+		// (utils.py:33), so Python effectively leaves it ungated for every real
+		// cluster. We gate it at 1.0.0 — the smallest version this server
+		// supports — purely for uniformity with the other indices reads; the two
+		// agree on every real cluster (there is no pre-1.0.0 OpenSearch). The
+		// gap is paper-only and pinned by TestRegistryMinVersions.
 		{Name: indices.ToolNameListIndex, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewListIndex)},
 		{Name: indices.ToolNameIndexMapping, MinVersion: client.Version{}, NewTool: bindIndices(indices.NewIndexMapping)},
 		{Name: indices.ToolNameSearchIndex, MinVersion: client.Version{}, NewTool: bindIndices(indices.NewSearchIndex)},

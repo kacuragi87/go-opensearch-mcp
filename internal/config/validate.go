@@ -61,6 +61,14 @@ func (c Config) validateOpenSearch() error {
 	if c.OpenSearch.MaxResponseSize < 0 {
 		return fmt.Errorf("opensearch.max_response_size must not be negative, got %d", c.OpenSearch.MaxResponseSize)
 	}
+	if c.OpenSearch.QueryTimeout < 0 {
+		return fmt.Errorf("opensearch.query_timeout must not be negative, got %s", c.OpenSearch.QueryTimeout)
+	}
+	// mTLS client cert and key must be set together (mirrors client.New's check,
+	// but Validate names the setting at startup rather than at client build).
+	if (c.OpenSearch.ClientCertPath == "") != (c.OpenSearch.ClientKeyPath == "") {
+		return fmt.Errorf("opensearch.client_cert_path and opensearch.client_key_path must be set together")
+	}
 	return nil
 }
 

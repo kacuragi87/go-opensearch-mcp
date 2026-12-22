@@ -14,7 +14,10 @@ password              = "secret"
 no_auth               = false
 ssl_verify            = false
 ca_cert_path          = "/certs/ca.crt"
+client_cert_path      = "/certs/client.crt"
+client_key_path       = "/certs/client.key"
 timeout               = "45s"
+query_timeout         = "10s"
 max_response_size     = 1048576
 
 [tools]

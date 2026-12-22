@@ -21,8 +21,16 @@ url = ["https://localhost:9200"]
 # ssl_verify = true
 ## Path to a private CA certificate for a self-signed cluster.
 # ca_cert_path = "/etc/ssl/certs/ca.crt"
+## mTLS client certificate and its private key (PEM), presented to the cluster.
+## Both must be set together; empty (default) means no client certificate.
+# client_cert_path = "/etc/ssl/certs/client.crt"
+# client_key_path = "/etc/ssl/certs/client.key"
 ## Per-request timeout (Go duration string, e.g. "30s").
 # timeout = "30s"
+## Server-side search timeout sent as cancel_after_time_interval on every
+## _search request (Go duration string, e.g. "10s"); 0 (default) sends no
+## param. Python's OPENSEARCH_QUERY_TIMEOUT equivalent.
+# query_timeout = "0s"
 ## Cap the response body in bytes; 0 (default) means no cap. Oversized
 ## responses fail as a too_large tool error.
 # max_response_size = 0

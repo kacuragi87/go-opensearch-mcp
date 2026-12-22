@@ -28,6 +28,12 @@ func TestRegistryMinVersions(t *testing.T) {
 			"CatNodesTool", "GetNodesHotThreadsTool", "GetLongRunningTasksTool",
 			"GenericOpenSearchApiTool",
 		}},
+		// GetShardsTool is the one entry above that Python leaves ungated:
+		// its TOOL_REGISTRY entry has no min_version (tools.py:1012-1019), and
+		// is_tool_compatible defaults a missing min_version to 0.0.0
+		// (utils.py:33). We gate it at 1.0.0 — the smallest version this server
+		// supports — for uniformity with the other indices reads; the two agree on
+		// every real cluster. Paper-only deviation, pinned here deliberately.
 		{client.Version{Major: 2, Minor: 0, Patch: 0}, []string{"PPLQueryTool"}},
 		{client.Version{Major: 2, Minor: 12, Patch: 0}, []string{"GetQueryInsightsTool"}},
 		{client.Version{Major: 3, Minor: 1, Patch: 0}, []string{

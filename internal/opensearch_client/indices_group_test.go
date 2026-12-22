@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestIndicesWrappers exercises the six raw-body wrappers of the indices group
@@ -107,6 +108,51 @@ func TestIndicesWrappers(t *testing.T) {
 			}
 			if tc.method == http.MethodPost && !strings.Contains(gotBody, "match_all") {
 				t.Errorf("request body = %q; want it to contain the query", gotBody)
+			}
+		})
+	}
+}
+
+// TestSearchRawCancelAfterTimeInterval pins the query_timeout feature: when
+// Config.QueryTimeout is set, SearchRaw sends cancel_after_time_interval as a
+// query param on the _search request (Python helper.py:138-142 sends the same
+// param from OPENSEARCH_QUERY_TIMEOUT). When unset (zero), no param is sent.
+func TestSearchRawCancelAfterTimeInterval(t *testing.T) {
+	type tc struct {
+		name      string
+		timeout   time.Duration
+		wantParam string // expected cancel_after_time_interval value; "" means absent
+	}
+	cases := []tc{
+		{name: "unset sends no param", timeout: 0, wantParam: ""},
+		// time.Duration.String() renders 2500ms as "2.5s"; OpenSearch accepts
+		// that time-unit spelling for cancel_after_time_interval.
+		{name: "set sends the interval", timeout: 2500 * time.Millisecond, wantParam: "2.5s"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var gotQuery string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotQuery = r.URL.RawQuery
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"took":1,"hits":{"hits":[]}}`))
+			}))
+			defer srv.Close()
+
+			cl := newTestClient(t, srv.URL, func(cfg *Config) {
+				cfg.QueryTimeout = c.timeout
+			})
+			if _, err := cl.SearchRaw(context.Background(), "my-index", []byte(`{"query":{"match_all":{}}}`)); err != nil {
+				t.Fatalf("SearchRaw: %v", err)
+			}
+			if c.wantParam == "" {
+				if strings.Contains(gotQuery, "cancel_after_time_interval") {
+					t.Errorf("query = %q; want no cancel_after_time_interval when QueryTimeout is unset", gotQuery)
+				}
+				return
+			}
+			if !strings.Contains(gotQuery, "cancel_after_time_interval="+c.wantParam) {
+				t.Errorf("query = %q; want it to contain cancel_after_time_interval=%s", gotQuery, c.wantParam)
 			}
 		})
 	}

@@ -63,6 +63,9 @@ func Load(path string) (Config, error) {
 			Timeout:               tomlutil.Duration(cfg.OpenSearch.Timeout),
 			LogResponseBody:       cfg.OpenSearch.LogResponseBody,
 			MaxResponseSize:       cfg.OpenSearch.MaxResponseSize,
+			QueryTimeout:          tomlutil.Duration(cfg.OpenSearch.QueryTimeout),
+			ClientCertPath:        cfg.OpenSearch.ClientCertPath,
+			ClientKeyPath:         cfg.OpenSearch.ClientKeyPath,
 		},
 		Tools: cfg.Tools,
 	}
@@ -84,6 +87,9 @@ func Load(path string) (Config, error) {
 		Timeout:               time.Duration(shadow.OpenSearch.Timeout),
 		LogResponseBody:       shadow.OpenSearch.LogResponseBody,
 		MaxResponseSize:       shadow.OpenSearch.MaxResponseSize,
+		QueryTimeout:          time.Duration(shadow.OpenSearch.QueryTimeout),
+		ClientCertPath:        shadow.OpenSearch.ClientCertPath,
+		ClientKeyPath:         shadow.OpenSearch.ClientKeyPath,
 	}
 	return cfg, nil
 }
@@ -111,4 +117,7 @@ type openSearchShadow struct {
 	Timeout               tomlutil.Duration `toml:"timeout"`
 	LogResponseBody       bool              `toml:"log_response_body"`
 	MaxResponseSize       int64             `toml:"max_response_size"`
+	QueryTimeout          tomlutil.Duration `toml:"query_timeout"`
+	ClientCertPath        string            `toml:"client_cert_path"`
+	ClientKeyPath         string            `toml:"client_key_path"`
 }
