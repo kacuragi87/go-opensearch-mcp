@@ -71,7 +71,7 @@ func TestValidateRejectsReservedAgenticMemoryCategory(t *testing.T) {
 // in the old list — is no longer a built-in name, so a user category with that
 // name must be accepted.
 func TestValidateReservedCategoriesTrackBuiltInNames(t *testing.T) {
-	for _, name := range []string{"search_relevance", "skills", "analytics", "observability"} {
+	for _, name := range []string{"search_relevance", "skills", "analytics", "observability", "memory"} {
 		cfg := validConfig()
 		cfg.Tools.Categories = map[string]tools.Category{name: {Tools: []string{"X"}}}
 		if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "reserved") {

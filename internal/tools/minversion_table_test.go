@@ -27,6 +27,9 @@ func TestRegistryMinVersions(t *testing.T) {
 			"GetSegmentsTool", "GetAllocationTool", "GetClusterStateTool", "GetNodesTool",
 			"CatNodesTool", "GetNodesHotThreadsTool", "GetLongRunningTasksTool",
 			"GenericOpenSearchApiTool",
+			// The four generated core tools (spec 2026-12-22-core-tools-parity):
+			// Python's x-version-added is 1.0 for all of them.
+			"ClusterHealthTool", "CountTool", "ExplainTool", "MsearchTool",
 		}},
 		// GetShardsTool is the one entry above that Python leaves ungated:
 		// its TOOL_REGISTRY entry has no min_version (tools.py:1012-1019), and

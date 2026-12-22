@@ -13,7 +13,7 @@ import (
 // and a silent change to the tool set is exactly what a startup check must
 // prevent.
 func builtinCategories() []string {
-	return []string{"core_tools", "search_relevance", "agentic_memory", "observability", "skills", "analytics"}
+	return []string{"core_tools", "memory", "search_relevance", "agentic_memory", "observability", "skills", "analytics"}
 }
 
 // Validate reports the first configuration the server cannot start with. It

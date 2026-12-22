@@ -23,14 +23,14 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	addr := ln.Addr().String()
 	_ = ln.Close()
 
-	// The default policy serves only core_tools (16); enabling all four
-	// populated categories pins the full 43-tool catalog.
-	categories := []string{"core_tools", "search_relevance", "agentic_memory", "observability"}
+	// The default policy serves only core_tools (9); the full-catalog regex pins
+	// all 47 tools — the 11 uncategorized indices/cluster reads belong to no
+	// category, so only enabled_tools_regex reaches them (Python fixture parity).
 	cfg := Config{
 		Transport: "http",
 		Host:      "127.0.0.1",
 		Port:      portOf(t, addr),
-		Tools:     tools.Config{AllowWrite: true, EnabledCategories: &categories},
+		Tools:     tools.Config{AllowWrite: true, EnabledToolsRegex: []string{".*"}},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,8 +113,8 @@ func TestHTTPTransportServesMCPAndHealth(t *testing.T) {
 	if tools.Result.Tools == nil {
 		t.Fatal("tools/list result has no tools field")
 	}
-	if len(*tools.Result.Tools) != 43 {
-		t.Errorf("tools/list returned %d tools; want 43 (all four enabled categories: core_tools + search_relevance + agentic_memory + observability)", len(*tools.Result.Tools))
+	if len(*tools.Result.Tools) != 47 {
+		t.Errorf("tools/list returned %d tools; want 47 (full catalog via enabled_tools_regex)", len(*tools.Result.Tools))
 	}
 
 	// Close this side's idle connections before asking the server to stop. A

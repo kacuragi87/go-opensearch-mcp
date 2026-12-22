@@ -247,11 +247,12 @@ func TestInvalidRegexSkipped(t *testing.T) {
 	}
 }
 
-// TestCategoryMapsCoverAllTools pins the built-in category maps: every one of
-// the 43 domain ToolName constants appears in at least one built-in category
-// with a distinct total of 43, PPLQueryTool appears exactly twice (the
-// observability + analytics superset overlap) and every other tool exactly
-// once, and analytics is exactly observability ∪ skills.
+// TestCategoryMapsCoverAllTools pins the built-in category maps: the 47 domain
+// ToolName constants are each accounted for — the 36 categorized tools appear
+// exactly once (PPLQueryTool twice, the observability + analytics superset
+// overlap), the 11 uncategorized indices/cluster reads appear zero times, the
+// distinct total across the maps is 36, and analytics is exactly
+// observability ∪ skills.
 func TestCategoryMapsCoverAllTools(t *testing.T) {
 	counts := map[string]int{}
 	for _, names := range tools.BuiltinCategoryTools {
@@ -259,19 +260,21 @@ func TestCategoryMapsCoverAllTools(t *testing.T) {
 			counts[name]++
 		}
 	}
-	if len(counts) != 43 {
-		t.Errorf("category maps hold %d distinct tools; want 43", len(counts))
+	if len(counts) != 36 {
+		t.Errorf("category maps hold %d distinct tools; want 36", len(counts))
 	}
 
 	domainTools := []string{
-		// indices (8)
+		// indices (11): eight reads plus the three generated core tools
 		indices.ToolNameListIndex, indices.ToolNameIndexMapping, indices.ToolNameSearchIndex,
 		indices.ToolNameGetShards, indices.ToolNameGetIndexInfo, indices.ToolNameGetIndexStats,
 		indices.ToolNameGetSegments, indices.ToolNameGetAllocation,
-		// cluster (7)
+		indices.ToolNameCount, indices.ToolNameExplain, indices.ToolNameMsearch,
+		// cluster (8): seven reads plus the generated ClusterHealth tool
 		cluster.ToolNameGetClusterState, cluster.ToolNameGetNodes, cluster.ToolNameCatNodes,
 		cluster.ToolNameGetNodesHotThreads, cluster.ToolNameGetLongRunningTasks,
 		cluster.ToolNameGetQueryInsights, cluster.ToolNameListClusters,
+		cluster.ToolNameClusterHealth,
 		// core (2)
 		core.ToolNameGenericOpenSearchAPI, core.ToolNamePPLQuery,
 		// search (19)
@@ -289,12 +292,25 @@ func TestCategoryMapsCoverAllTools(t *testing.T) {
 		agenticmemory.ToolNameDeleteAgenticMemoryByID, agenticmemory.ToolNameDeleteAgenticMemoryByQuery,
 		agenticmemory.ToolNameSearchAgenticMemory,
 	}
-	if len(domainTools) != 43 {
-		t.Fatalf("test lists %d domain tools; want 43", len(domainTools))
+	if len(domainTools) != 47 {
+		t.Fatalf("test lists %d domain tools; want 47", len(domainTools))
+	}
+	// The 11 reads Python leaves uncategorized: registered, but in no built-in
+	// category, so they stamp no _meta.category and are invisible by default.
+	uncategorized := map[string]bool{
+		indices.ToolNameGetIndexInfo: true, indices.ToolNameGetIndexStats: true,
+		indices.ToolNameGetSegments: true, indices.ToolNameGetAllocation: true,
+		cluster.ToolNameGetClusterState: true, cluster.ToolNameGetNodes: true,
+		cluster.ToolNameCatNodes: true, cluster.ToolNameGetNodesHotThreads: true,
+		cluster.ToolNameGetLongRunningTasks: true, cluster.ToolNameGetQueryInsights: true,
+		cluster.ToolNameListClusters: true,
 	}
 	for _, name := range domainTools {
 		want := 1
-		if name == core.ToolNamePPLQuery {
+		switch {
+		case uncategorized[name]:
+			want = 0
+		case name == core.ToolNamePPLQuery:
 			// PPLQueryTool is the one intentional overlap: observability plus
 			// the analytics superset that contains it.
 			want = 2
@@ -321,7 +337,7 @@ func TestCategoryMapsCoverAllTools(t *testing.T) {
 	}
 
 	wantSizes := map[string]int{
-		"core_tools": 16, "search_relevance": 19, "agentic_memory": 7,
+		"core_tools": 9, "memory": 0, "search_relevance": 19, "agentic_memory": 7,
 		"observability": 1, "skills": 0, "analytics": 1,
 	}
 	for category, want := range wantSizes {
@@ -375,6 +391,11 @@ func TestCategoryStampResolution(t *testing.T) {
 			"misc",
 		},
 		{"unknown tool resolves to empty", "NonexistentTool", tools.Config{}, ""},
+		// The 11 uncategorized indices/cluster reads stamp no built-in category
+		// (Python leaves them out of BUILTIN_CATEGORY_TOOLS); a user category can
+		// still group them.
+		{"uncategorized read stamps empty", "GetClusterStateTool", tools.Config{}, ""},
+		{"uncategorized read under a user category", "GetClusterStateTool", tools.Config{Categories: map[string]tools.Category{"ops": {Tools: []string{"GetClusterStateTool"}}}}, "ops"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 )
 
 // Register wires every tool this build ships into the server. The registry is
-// the one catalog: buildRegistry declares all 43 tools, ApplyFilters applies
+// the one catalog: buildRegistry declares all 47 tools, ApplyFilters applies
 // the visibility policy, the version gate drops tools the connected cluster
 // cannot run, and each survivor gets its category stamped into the tool's
 // _meta via CategoryStamp (last-wins across BuiltinCategoryTools and user
@@ -67,9 +67,12 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 	}
 
 	return []ToolSpec{
-		// core_tools — indices domain: eight reads. IndexMapping and
-		// SearchIndex carry no MinVersion: Python has no min_version for
-		// them either, so they stay ungated.
+		// core_tools — indices domain: eight reads, of which five are in the
+		// category and three (GetIndexInfo, GetIndexStats, GetSegments,
+		// GetAllocation) are registered but uncategorized, as in Python.
+		// IndexMapping and SearchIndex carry no MinVersion: Python has no
+		// min_version for them either, so they stay ungated. Count, Explain and
+		// Msearch are the generated core tools (spec 2026-12-22-core-tools-parity).
 		//
 		// GetShardsTool is a deliberate deviation from the Python registry:
 		// Python's GetShardsTool entry (tools.py:1012-1019) has NO min_version
@@ -87,7 +90,12 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 		{Name: indices.ToolNameGetIndexStats, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetIndexStats)},
 		{Name: indices.ToolNameGetSegments, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetSegments)},
 		{Name: indices.ToolNameGetAllocation, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewGetAllocation)},
-		// core_tools — cluster domain: seven reads. ListClusters carries no
+		{Name: indices.ToolNameCount, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewCount)},
+		{Name: indices.ToolNameExplain, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewExplain)},
+		{Name: indices.ToolNameMsearch, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindIndices(indices.NewMsearch)},
+		// core_tools — cluster domain: seven reads, of which none are in the
+		// category (Python leaves them uncategorized); ClusterHealth is the
+		// generated core tool and IS in core_tools. ListClusters carries no
 		// MinVersion, matching Python's no-min_version entry for it.
 		{Name: cluster.ToolNameGetClusterState, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetClusterState)},
 		{Name: cluster.ToolNameGetNodes, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetNodes)},
@@ -96,6 +104,7 @@ func buildRegistry(c *client.Client, cfg Config, onWriteBlocked func(string)) []
 		{Name: cluster.ToolNameGetLongRunningTasks, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewGetLongRunningTasks)},
 		{Name: cluster.ToolNameGetQueryInsights, MinVersion: client.Version{Major: 2, Minor: 12, Patch: 0}, NewTool: bindClient(cluster.NewGetQueryInsights)},
 		{Name: cluster.ToolNameListClusters, MinVersion: client.Version{}, NewTool: bindClient(cluster.NewListClusters)},
+		{Name: cluster.ToolNameClusterHealth, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: bindClient(cluster.NewClusterHealth)},
 		// core_tools — the generic API passthrough is a read in the registry;
 		// its write gate is runtime (allowWrite + the blocked-write callback).
 		{Name: core.ToolNameGenericOpenSearchAPI, MinVersion: client.Version{Major: 1, Minor: 0, Patch: 0}, NewTool: func() (mcp.Tool, mcpgo.ToolHandlerFunc) {

@@ -130,13 +130,13 @@ func newRootCommand() *cobra.Command {
 			// Nothing is written on success. In stdio mode stdout is the JSON-RPC
 			// channel, so any startup banner here would be protocol corruption.
 			//
-			// Tool count 43 is the registry catalog size (indices 8 + cluster 7 +
+			// Tool count 47 is the registry catalog size (indices 11 + cluster 8 +
 			// search 19 + core 2 + agentic memory 7); the visibility policy filters
-			// what a deployment serves — the default core_tools set is 16. The
+			// what a deployment serves — the default core_tools set is 9. The
 			// categories count is the user-defined categories this deployment
-			// configured; the built-in six are not deployment state, so they are
+			// configured; the built-in seven are not deployment state, so they are
 			// never counted.
-			logging.ConfigLoaded(log, cfg.Server.Transport, 43, 0)
+			logging.ConfigLoaded(log, cfg.Server.Transport, 47, 0)
 
 			srv := mcpserver.New(mcpserver.Config{
 				Transport: cfg.Server.Transport,

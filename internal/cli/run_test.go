@@ -418,16 +418,15 @@ ca_cert_path = %q
 
 // TestStdioServesToolsList is the stronger form the spec asks for: the child
 // gets the real os.Stdin/os.Stdout the production code uses, and the assertion
-// is on the real JSON-RPC frame. The default policy serves only core_tools
-// (16), so the config enables all four populated categories to pin the full
-// 43-tool catalog.
+// is on the real JSON-RPC frame. The default policy serves only core_tools (9),
+// so the config enables the full-catalog regex to pin all 47 tools.
 func TestStdioServesToolsList(t *testing.T) {
 	path := writeConfig(t, fmt.Sprintf(`
 [opensearch]
 url = [%q]
 
 [tools]
-enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "observability"]
+enabled_tools_regex = [".*"]
 `, closedPortURL(t)))
 	code, out, _ := runChild(t, nil, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`+"\n",
 		"--config", path)
@@ -455,8 +454,8 @@ enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "obser
 	if err := json.Unmarshal(frame.Result, &result); err != nil || result.Tools == nil {
 		t.Fatalf("frame is not a tools/list result: %s", lines[0])
 	}
-	if len(*result.Tools) != 43 {
-		t.Errorf("tools/list returned %d tools; want 43 (all four enabled categories: core_tools + search_relevance + agentic_memory + observability)", len(*result.Tools))
+	if len(*result.Tools) != 47 {
+		t.Errorf("tools/list returned %d tools; want 47 (full catalog via enabled_tools_regex)", len(*result.Tools))
 	}
 }
 

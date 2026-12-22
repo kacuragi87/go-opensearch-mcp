@@ -74,9 +74,10 @@ func (s *E2ESuite) SetupSuite() {
 	// arrives as a TOML file loaded via --config: WithFiles copies it into
 	// the container after create, before start, and the Dockerfile has
 	// ENTRYPOINT and no CMD, so the WithCmd args reach the binary. The
-	// default policy serves only core_tools (16); the suite asserts the
-	// full 43-tool catalog, so enable all categories needed for it — the
-	// four listed suffice (analytics adds no new members).
+	// default policy serves only core_tools (9); the suite asserts the
+	// full 47-tool catalog, so it enables everything via regex — the
+	// 11 uncategorized indices/cluster reads belong to no category, so a
+	// category-based enable cannot reach them (Python fixture parity).
 	configPath := filepath.Join(s.T().TempDir(), "mcp-config.toml")
 	configTOML := `[opensearch]
 url = ["http://opensearch:9200"]
@@ -87,7 +88,7 @@ host = "0.0.0.0"
 port = 9200
 
 [tools]
-enabled_categories = ["core_tools", "search_relevance", "agentic_memory", "observability"]
+enabled_tools_regex = [".*"]
 `
 	s.Require().NoError(os.WriteFile(configPath, []byte(configTOML), 0o644), "write server config")
 
@@ -138,12 +139,12 @@ func (s *E2ESuite) TearDownSuite() {
 	}
 }
 
-// TestListTools asserts the server lists all 43 tools (the full catalog: the
-// suite enables all four populated categories in SetupSuite).
+// TestListTools asserts the server lists all 47 tools (the full catalog: the
+// suite enables everything via enabled_tools_regex in SetupSuite).
 func (s *E2ESuite) TestListTools() {
 	toolsResult, err := s.client.ListTools(s.ctx, mcp.ListToolsRequest{})
 	s.Require().NoError(err, "list tools")
-	s.Len(toolsResult.Tools, 43, "tools/list must return 43 tools")
+	s.Len(toolsResult.Tools, 47, "tools/list must return 47 tools")
 }
 
 func (s *E2ESuite) callTool(name string, args map[string]any, wantPrefix string) string {

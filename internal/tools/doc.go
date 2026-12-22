@@ -1,4 +1,4 @@
-// Package tools is the central tool registry: buildRegistry declares all 43
+// Package tools is the central tool registry: buildRegistry declares all 47
 // tools with their write classification, ApplyFilters applies the visibility
 // policy (write → enabled → disabled), and Register stamps each survivor's
 // category into _meta — resolved from the category maps by CategoryStamp,

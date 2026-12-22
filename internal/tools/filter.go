@@ -14,20 +14,21 @@ var builtinSkillsTools = []string{} // none of Python's skills tools ported
 
 // BuiltinCategoryTools is the built-in category → tool-name map: the Go port of
 // Python's BUILTIN_CATEGORY_TOOLS, restricted to the tools this server has.
-// 'skills' is empty — none of Python's skills tools are ported (for example
-// LogPatternAnalysisTool). Category membership may overlap: 'analytics' is the
-// observability ∪ skills superset, so PPLQueryTool belongs to both
-// observability and analytics; stamping resolves such overlaps last-wins via
-// CategoryStamp. User-defined categories (Config.Categories) merge on top at
-// resolution time. Exported so the external test package can verify coverage.
+// 'memory' and 'skills' are present but EMPTY because their tools are not
+// ported (memory needs AWS integration; the skills tools were not ported) —
+// Python keeps the category names, so the port keeps them too. Category
+// membership may overlap: 'analytics' is the observability ∪ skills superset,
+// so PPLQueryTool belongs to both observability and analytics; stamping
+// resolves such overlaps last-wins via CategoryStamp. User-defined categories
+// (Config.Categories) merge on top at resolution time. Exported so the external
+// test package can verify coverage.
 var BuiltinCategoryTools = map[string][]string{
 	"core_tools": {
 		"ListIndexTool", "IndexMappingTool", "SearchIndexTool", "GetShardsTool",
-		"GetIndexInfoTool", "GetIndexStatsTool", "GetSegmentsTool", "GetAllocationTool",
-		"GetClusterStateTool", "GetNodesTool", "CatNodesTool", "GetNodesHotThreadsTool",
-		"GetLongRunningTasksTool", "GetQueryInsightsTool", "ListClustersTool",
+		"ClusterHealthTool", "CountTool", "ExplainTool", "MsearchTool",
 		"GenericOpenSearchApiTool",
 	},
+	"memory": {},
 	"search_relevance": {
 		"GetQuerySetTool", "CreateQuerySetTool", "SampleQuerySetTool", "DeleteQuerySetTool",
 		"GetExperimentTool", "CreateExperimentTool", "DeleteExperimentTool",
@@ -47,12 +48,13 @@ var BuiltinCategoryTools = map[string][]string{
 	"analytics":     append(append([]string{}, builtinObservabilityTools...), builtinSkillsTools...),
 }
 
-// builtinCategoryOrder is Python's BUILTIN_CATEGORY_TOOLS iteration order
-// minus memory (not ported). Stamping is last-wins over this order, then
-// user categories alphabetically — Go maps have no insertion order, and
+// builtinCategoryOrder is Python's BUILTIN_CATEGORY_TOOLS iteration order, in
+// full (memory included — it is an empty built-in here, but Python lists it, and
+// the order decides last-wins stamping). Stamping is last-wins over this order,
+// then user categories alphabetically — Go maps have no insertion order, and
 // Python's merged dict appends user categories after built-ins.
 var builtinCategoryOrder = []string{
-	"core_tools", "search_relevance", "agentic_memory", "observability", "skills", "analytics",
+	"core_tools", "memory", "search_relevance", "agentic_memory", "observability", "skills", "analytics",
 }
 
 // CategoryStamp resolves the _meta.category for a tool name: the LAST
