@@ -5,32 +5,39 @@ server that exposes OpenSearch as tools over the Model Context Protocol.
 
 ## Tool groups
 
-The server ships 43 tools in five populated categories (`skills` is empty).
-Every tool is stamped with its category in `_meta.category` at registration.
-`analytics` is the observability ∪ skills superset, and a tool in several
-categories is stamped with the LAST one in resolution order (built-ins in
-Python order, then user categories alphabetically) — PPLQueryTool is stamped
+The server ships 47 tools; five built-in categories are populated (`memory`
+and `skills` are empty), and 11 indices/cluster reads sit in no category at
+all — as in Python. Every categorized tool is stamped with its category in
+`_meta.category` at registration. `analytics` is the observability ∪ skills
+superset, and a tool in several categories is stamped with the LAST one in
+resolution order (built-ins in Python order, then user categories
+alphabetically) — PPLQueryTool is stamped
 `analytics` while remaining a member of observability for filtering.
 
 | Group | Package | Category | Tools |
 |-------|---------|----------|-------|
-| indices | `internal/tools/indices` | `core_tools` | 8 reads: ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex |
-| cluster | `internal/tools/cluster` | `core_tools` | 7 reads: ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights |
+| indices | `internal/tools/indices` | mixed | 11 reads: ListIndex, IndexMapping, SearchIndex, GetShards, Count, Explain, Msearch (core_tools) + GetIndexInfo, GetIndexStats, GetSegments, GetAllocation (uncategorized) |
+| cluster | `internal/tools/cluster` | mixed | 8 reads: ClusterHealth (core_tools) + ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights (uncategorized) |
 | core | `internal/tools/core` | `core_tools` | GenericOpenSearchApi (runtime write gate, see Tool filtering) |
 | core | `internal/tools/core` | `observability` | PPLQuery (POST-only, but exempt from the write filter) |
 | search | `internal/tools/search` | `search_relevance` | Search Relevance Workbench: 19 tools (query sets, search configurations, judgment lists, experiments) |
 | agentic memory | `internal/tools/agenticmemory` | `agentic_memory` | CreateAgenticMemorySession, AddAgenticMemories, GetAgenticMemory, UpdateAgenticMemory, DeleteAgenticMemoryByID, DeleteAgenticMemoryByQuery, SearchAgenticMemory (7 tools, cluster min version 3.3.0) |
 
-Catalog total: **43 tools**. Default visible set: the `core_tools` category —
-**16 tools** (8 indices + 7 cluster + GenericOpenSearchApi).
+Catalog total: **47 tools**. Default visible set: the `core_tools` category —
+**9 tools** (ListIndex, IndexMapping, SearchIndex, GetShards, ClusterHealth,
+Count, Explain, Msearch, GenericOpenSearchApi), matching Python's
+`BUILTIN_CATEGORY_TOOLS`. The 11 indices/cluster reads marked *uncategorized*
+above are registered but sit in no built-in category — exactly as in Python —
+so they are invisible by default and must be enabled explicitly via
+`enabled_tools`, a regex, or a user category.
 
-Built-in categories: `core_tools` (16), `search_relevance` (19),
+Built-in categories: `core_tools` (9), `search_relevance` (19),
 `agentic_memory` (7), `observability` (1: PPLQueryTool), `analytics` (1:
-PPLQueryTool — the observability ∪ skills superset), plus `skills`, which is
-empty in this port (LogPatternAnalysisTool is not ported). Deployments can
-add user-defined categories with `[tools.categories.<name>]` tables;
-built-in names are reserved — startup rejects a user category that shadows
-one.
+PPLQueryTool — the observability ∪ skills superset), plus `memory` and
+`skills`, both empty in this port (the memory tools need AWS integration; the
+skills tools are not ported). Deployments can add user-defined categories with
+`[tools.categories.<name>]` tables; built-in names are reserved — startup
+rejects a user category that shadows one.
 
 ## Configuration
 
@@ -136,7 +143,7 @@ order: **write → enabled → disabled**.
 ### Defaults
 
 `allow_write = true` and `enabled_categories = ["core_tools"]`: a fresh
-server serves the 16 `core_tools` tools and permits writes.
+server serves the 9 `core_tools` tools and permits writes.
 
 ### allow_write — two layers
 

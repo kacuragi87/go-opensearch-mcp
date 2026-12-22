@@ -14,18 +14,18 @@ Requires Docker. The test suite:
 2. Seeds the `dev` index with test data
 3. Builds the server from the repo's Dockerfile
 4. Runs a full MCP session over streamable HTTP
-5. Exercises the registered tools (43 total) through the MCP client
+5. Exercises the registered tools (47 total) through the MCP client
 
-The default policy serves only the 16 `core_tools` tools, so the suite starts
-the server container with a TOML file (loaded via `--config`) enabling all
-categories needed for the full catalog (`core_tools`, `search_relevance`,
-`agentic_memory`, `observability`) — that is what makes `TestListTools`'
-full 43-tool assertion valid.
+The default policy serves only the 9 `core_tools` tools, and 11 indices/cluster
+reads sit in no built-in category, so the suite starts the server container
+with a TOML file (loaded via `--config`) enabling everything via
+`enabled_tools_regex = [".*"]` (the Python fixture's approach) — that is what
+makes `TestListTools`' full 47-tool assertion valid.
 
 ## Coverage
 
-- **Indices tools**: 8 tools (ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex)
-- **Cluster tools**: 7 tools (ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights)
+- **Indices tools**: 11 tools (ListIndex, IndexMapping, GetIndexInfo, GetIndexStats, GetShards, GetSegments, GetAllocation, SearchIndex, Count, Explain, Msearch)
+- **Cluster tools**: 8 tools (ListClusters, GetClusterState, CatNodes, GetNodes, GetNodesHotThreads, GetLongRunningTasks, GetQueryInsights, ClusterHealth)
 - **Search tools**: 19 tools total (SampleQuerySet, CreateQuerySet, DeleteQuerySet, GetQuerySet, SearchQuerySets; CreateSearchConfiguration, GetSearchConfiguration, DeleteSearchConfiguration, SearchSearchConfigurations; CreateJudgmentList, CreateUBIJudgmentList, CreateLLMJudgmentList, GetJudgmentList, DeleteJudgmentList, SearchJudgments; CreateExperiment, GetExperiment, DeleteExperiment, SearchExperiments) — 14 exercised by name in e2e (16 of the 19 per tests/e2e/README.md, which counts tools exercised inside other funcs' setup/cleanup); the three plugin-gated ones below are Skip'd
 - **Core tools**: 2 tools (PPLQuery, GenericOpenSearchApi)
 - **Agentic memory tools**: 7 tools (CreateAgenticMemorySession, AddAgenticMemories, GetAgenticMemory, UpdateAgenticMemory, DeleteAgenticMemoryByID, DeleteAgenticMemoryByQuery, SearchAgenticMemory) — 2 error-form wire tests (CreateAgenticMemorySession, SearchAgenticMemory); the rest are covered by unit tests (the vanilla stand has no ML Commons memory endpoints)
@@ -33,7 +33,7 @@ full 43-tool assertion valid.
 Total: **36 test functions** (34 suite methods + `TestE2ESuite` +
 `TestSeedDevIndex`), of which 3 suite methods are Skip'd — the three
 plugin-gated tools listed below. Counting only non-skipped tests as coverage:
-31 suite methods exercising 31 of the 43 tools (8 indices + 7 cluster + 14 of
+31 suite methods exercising 31 of the 47 tools (8 indices + 7 cluster + 14 of
 the 19 search + 2 core, by primary call; the 2 agentic-memory error-form wire
 tests ride the same suite). 14 distinct search tool names appear as primary
 calls; tests/e2e/README.md's "16 of the 19 search tools" is its own counting

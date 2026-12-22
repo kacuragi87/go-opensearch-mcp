@@ -70,7 +70,7 @@ url = ["https://localhost:9200"]
 ## Categories exempt from the write filter when allow_write = false.
 # allow_write_categories = []
 
-## User-defined category. Built-in names (core_tools, search_relevance,
+## User-defined category. Built-in names (core_tools, memory, search_relevance,
 ## agentic_memory, observability, skills, analytics) are reserved.
 # [tools.categories.finops]
 # tools = ["GenericOpenSearchApiTool"]
