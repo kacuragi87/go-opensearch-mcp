@@ -1,0 +1,18 @@
+name: gremlins
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  gremlins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: go-gremlins/gremlins-action@v2
+        with:
+          version: v0.10.0
+          cache: true
