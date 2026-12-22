@@ -39,6 +39,21 @@ func (c *Client) ClusterStateRaw(ctx context.Context, metric, index string) ([]b
 	return resp.Inspect().Response.HijackBody(), nil
 }
 
+// ClusterHealthRaw returns the raw body of GET /_cluster/health, or
+// GET /_cluster/health/{index} when index is non-empty. It backs the generated
+// ClusterHealthTool: the generator's endpoint selection always picks GET and
+// there is no request body (spec §Endpoint selection). The path is built raw
+// (coreReq/coreRaw) rather than through the SDK's typed Cluster.Health method
+// so the endpoint pin and index escaping live in one place, as with the other
+// generated wrappers.
+func (c *Client) ClusterHealthRaw(ctx context.Context, index string) ([]byte, error) {
+	path := "/_cluster/health"
+	if index != "" {
+		path += "/" + url.PathEscape(index)
+	}
+	return c.coreRaw(ctx, http.MethodGet, coreReq{path: path})
+}
+
 // CatNodesRaw returns the raw JSON body of GET /_cat/nodes?format=json,
 // scoped to the given metrics (comma-separated) when one is given.
 func (c *Client) CatNodesRaw(ctx context.Context, metrics string) ([]byte, error) {

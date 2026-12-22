@@ -113,6 +113,114 @@ func TestIndicesWrappers(t *testing.T) {
 	}
 }
 
+// TestIndicesGeneratedWrappers exercises the raw GET wrappers backing the four
+// generated core tools (count/explain/msearch). Unlike TestIndicesWrappers
+// (SDK typed requests whose body rides on POST), these issue GET with the body
+// attached — the generator's endpoint selection always picks GET and the body
+// rides on it (spec §Endpoint selection) — so the harness reads the request
+// body for every method and asserts it when wantBody is set. Paths are asserted
+// against r.URL.EscapedPath so a path-escaped index (my index → my%20index) is
+// verified on the wire, and bodies are compared byte-exact: the raw-envelope
+// pattern must not round-trip integers above 2^53 through float64.
+func TestIndicesGeneratedWrappers(t *testing.T) {
+	type call struct {
+		name     string
+		path     string
+		method   string
+		run      func(c *Client) ([]byte, error)
+		want     string // response body the fake returns and the wrapper must hand back verbatim
+		wantBody string // request body to assert; "" skips the assertion
+	}
+	calls := []call{
+		{
+			name: "CountRaw no index", path: "/_count", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.CountRaw(context.Background(), "", nil)
+			},
+			want: `{"count":2}`,
+		},
+		{
+			name: "CountRaw with index", path: "/my-index/_count", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.CountRaw(context.Background(), "my-index", []byte(`{"query":{"term":{"x":{"value":12345678901234567890}}}}`))
+			},
+			want:     `{"count":2}`,
+			wantBody: `{"query":{"term":{"x":{"value":12345678901234567890}}}}`,
+		},
+		{
+			name: "ExplainRaw", path: "/my-index/_explain/1", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.ExplainRaw(context.Background(), "my-index", "1", []byte(`{"query":{"match_all":{}}}`))
+			},
+			want:     `{"matched":true}`,
+			wantBody: `{"query":{"match_all":{}}}`,
+		},
+		{
+			name: "MsearchRaw no index", path: "/_msearch", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.MsearchRaw(context.Background(), "", []byte("{\"index\":{\"_index\":\"i\"}}\n{\"query\":{\"match_all\":{}}}\n"))
+			},
+			want:     `[{"response":{}},{"response":{}}]`,
+			wantBody: "{\"index\":{\"_index\":\"i\"}}\n{\"query\":{\"match_all\":{}}}\n",
+		},
+		{
+			name: "MsearchRaw with index", path: "/my-index/_msearch", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.MsearchRaw(context.Background(), "my-index", []byte("{\"query\":{\"match_all\":{}}}\n"))
+			},
+			want:     `[{"response":{}}]`,
+			wantBody: "{\"query\":{\"match_all\":{}}}\n",
+		},
+		{
+			// Path escaping: url.PathEscape turns the space into %20 on the wire
+			// (Python interpolates the raw index; escaping is the house hardening).
+			name: "CountRaw escapes index", path: "/my%20index/_count", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.CountRaw(context.Background(), "my index", nil)
+			},
+			want: `{"count":0}`,
+		},
+	}
+	for _, tc := range calls {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotPath, gotMethod, gotBody string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotPath = r.URL.EscapedPath()
+				gotMethod = r.Method
+				buf := new(bytes.Buffer)
+				_, _ = buf.ReadFrom(r.Body)
+				gotBody = buf.String()
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.want))
+			}))
+			defer srv.Close()
+
+			c, err := New(context.Background(), Config{URL: []string{srv.URL}, SSLVerify: false}, nil)
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			defer c.Close()
+
+			got, err := tc.run(c)
+			if err != nil {
+				t.Fatalf("wrapper: %v", err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("body = %q; want %q", got, tc.want)
+			}
+			if gotPath != tc.path {
+				t.Errorf("path = %q; want %q", gotPath, tc.path)
+			}
+			if gotMethod != tc.method {
+				t.Errorf("method = %q; want %q", gotMethod, tc.method)
+			}
+			if tc.wantBody != "" && gotBody != tc.wantBody {
+				t.Errorf("request body = %q; want %q", gotBody, tc.wantBody)
+			}
+		})
+	}
+}
+
 // TestSearchRawCancelAfterTimeInterval pins the query_timeout feature: when
 // Config.QueryTimeout is set, SearchRaw sends cancel_after_time_interval as a
 // query param on the _search request (Python helper.py:138-142 sends the same

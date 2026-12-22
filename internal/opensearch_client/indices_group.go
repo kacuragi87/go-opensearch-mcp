@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	opensearch "github.com/opensearch-project/opensearch-go/v4"
@@ -76,6 +77,38 @@ func (c *Client) CatAllocationRaw(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	return resp.Inspect().Response.HijackBody(), nil
+}
+
+// CountRaw returns the raw body of GET /_count, or GET /{index}/_count when
+// index is non-empty. It backs the generated CountTool. The body rides on the
+// GET request: the generator's endpoint selection always picks GET (spec
+// §Endpoint selection), so — unlike GenericAPIRaw, which drops GET bodies — the
+// wrapper attaches it through coreReq.
+func (c *Client) CountRaw(ctx context.Context, index string, body []byte) ([]byte, error) {
+	path := "/_count"
+	if index != "" {
+		path = "/" + url.PathEscape(index) + "/_count"
+	}
+	return c.coreRaw(ctx, http.MethodGet, coreReq{path: path, body: body})
+}
+
+// ExplainRaw returns the raw body of GET /{index}/_explain/{id}. It backs the
+// generated ExplainTool; the body rides on the GET request (spec §Endpoint
+// selection), attached through coreReq like CountRaw.
+func (c *Client) ExplainRaw(ctx context.Context, index, id string, body []byte) ([]byte, error) {
+	path := "/" + url.PathEscape(index) + "/_explain/" + url.PathEscape(id)
+	return c.coreRaw(ctx, http.MethodGet, coreReq{path: path, body: body})
+}
+
+// MsearchRaw returns the raw body of GET /_msearch, or GET /{index}/_msearch
+// when index is non-empty. It backs the generated MsearchTool; the NDJSON body
+// rides on the GET request (spec §Endpoint selection), attached through coreReq.
+func (c *Client) MsearchRaw(ctx context.Context, index string, body []byte) ([]byte, error) {
+	path := "/_msearch"
+	if index != "" {
+		path = "/" + url.PathEscape(index) + "/_msearch"
+	}
+	return c.coreRaw(ctx, http.MethodGet, coreReq{path: path, body: body})
 }
 
 // SearchRaw runs POST /{index}/_search with the given request body and returns

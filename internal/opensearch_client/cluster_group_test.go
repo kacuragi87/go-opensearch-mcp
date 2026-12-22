@@ -74,6 +74,22 @@ func TestClusterWrappers(t *testing.T) {
 			},
 			want: `[{"id":"n1:1","action":"search"}]`,
 		},
+		{
+			// ClusterHealthRaw is a generated-core-tool wrapper: GET, no body, no
+			// query. It rides the coreReq/coreRaw path, not an SDK typed method.
+			name: "ClusterHealthRaw no index", path: "/_cluster/health", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.ClusterHealthRaw(context.Background(), "")
+			},
+			want: `{"status":"green"}`,
+		},
+		{
+			name: "ClusterHealthRaw with index", path: "/_cluster/health/my-index", method: http.MethodGet,
+			run: func(c *Client) ([]byte, error) {
+				return c.ClusterHealthRaw(context.Background(), "my-index")
+			},
+			want: `{"status":"green"}`,
+		},
 	}
 	for _, tc := range calls {
 		t.Run(tc.name, func(t *testing.T) {
