@@ -245,4 +245,13 @@ go test ./...        # local tests; e2e skips without Docker
 go test ./tests/e2e  # e2e suite (testcontainers, needs Docker)
 ```
 
+### Mutation testing
+
+`make mutation` runs the gremlins mutation gate on the unit packages
+(`./internal/...`; e2e is excluded). It requires the `gremlins` binary on PATH
+— install it with `mise use github:go-gremlins/gremlins@0.10.0`, the Homebrew
+cask, or the release page. CI runs the same gate on every push and PR via
+`.github/workflows/gremlins.yml` (`.gremlins.yaml` holds the shared config:
+thresholds efficacy 80 / mutant-coverage 90, e2e excluded).
+
 Specs and plans live in `docs/superpowers/` (English only, per AGENTS.md).

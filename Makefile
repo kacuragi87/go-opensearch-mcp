@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/kacuragi87/go-opensearch-mcp/internal/buildinfo.Version=$(VERSION)
 
-.PHONY: build test lint deps all
+.PHONY: build test lint deps mutation all
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/mcp-opensearch ./cmd/mcp-opensearch
 
@@ -27,3 +27,9 @@ deps:
 	fi
 
 all: lint deps test build
+
+mutation:
+	@if ! command -v gremlins >/dev/null 2>&1; then \
+	  echo "gremlins not found on PATH; install it (mise, brew, or the release page)"; exit 1; \
+	fi; \
+	gremlins unleash ./internal/...
