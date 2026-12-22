@@ -69,3 +69,11 @@ func NewListClusters(c *client.Client) (mcp.Tool, mcpgo.ToolHandlerFunc) {
 		return toolListClustersHandler(ctx, c, tcr)
 	}
 }
+
+// NewClusterHealth builds the ClusterHealthTool definition and handler.
+func NewClusterHealth(c *client.Client) (mcp.Tool, mcpgo.ToolHandlerFunc) {
+	tool := toolClusterHealth()
+	return tool, func(ctx context.Context, tcr mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return toolClusterHealthHandler(ctx, c, tcr)
+	}
+}
