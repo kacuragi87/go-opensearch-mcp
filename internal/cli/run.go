@@ -139,11 +139,12 @@ func newRootCommand() *cobra.Command {
 			logging.ConfigLoaded(log, cfg.Server.Transport, 47, 0)
 
 			srv := mcpserver.New(mcpserver.Config{
-				Transport: cfg.Server.Transport,
-				Host:      cfg.Server.Host,
-				Port:      cfg.Server.Port,
-				Tools:     cfg.Tools,
-				Version:   version,
+				Transport:                  cfg.Server.Transport,
+				Host:                       cfg.Server.Host,
+				Port:                       cfg.Server.Port,
+				Tools:                      cfg.Tools,
+				Version:                    version,
+				DisableLocalhostProtection: cfg.Server.DisableLocalhostProtection,
 			}, log, c)
 			if err := srv.Run(ctx); err != nil {
 				logging.StartupFailed(log, err)

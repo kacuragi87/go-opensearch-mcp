@@ -87,6 +87,7 @@ host = "0.0.0.0"     # http only; interface to bind (default 127.0.0.1)
 port = 9200          # http only; 1-65535 (default 9900)
 log_level = "info"   # debug | info | warn | error
 log_format = "text"  # text | json
+disable_localhost_protection = false  # http only; disable mcp-go DNS-rebinding protection (default false)
 
 [tools]
 # Tool-visibility policy — see Tool filtering below
@@ -108,6 +109,10 @@ With `transport = "http"`, a single listener carries the whole surface:
 `/mcp` (the stateless streamable MCP endpoint), `/health/liveness` and
 `/health/readiness` (container probes), and `/metrics` (Prometheus
 exposition).
+
+Set `disable_localhost_protection` when a reverse proxy forwards a
+non-localhost `Host` header to a loopback bind — the library's default
+DNS-rebinding protection then answers 403 on every request.
 
 ### Running with Docker
 

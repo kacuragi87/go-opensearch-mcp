@@ -87,7 +87,7 @@ func TestFullFileCoversEverySpecKey(t *testing.T) {
 	}
 
 	specKeys := []string{
-		"transport", "host", "port", "log_level", "log_format",
+		"transport", "host", "port", "log_level", "log_format", "disable_localhost_protection",
 		"url", "discover_nodes_on_start", "discover_nodes_interval", "username", "password", "no_auth", "ssl_verify",
 		"ca_cert_path", "client_cert_path", "client_key_path", "timeout", "query_timeout", "max_response_size",
 		"enabled_categories", "disabled_categories", "disabled_tools",

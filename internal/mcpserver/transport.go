@@ -65,6 +65,9 @@ func (s *Server) serveHTTP(ctx context.Context) error {
 		// on any process and a client need not pin a session to one pod.
 		mcpgo.WithStateLess(true),
 		mcpgo.WithStreamableHTTPLogger(s.log),
+		// Off by default: a loopback bind behind a reverse proxy forwards a
+		// non-loopback Host header, which the protection would 403. See spec.
+		mcpgo.WithDisableLocalhostProtection(s.cfg.DisableLocalhostProtection),
 	)
 	mux.Handle("/mcp", handler)
 	mux.Handle("/metrics", s.metrics.Handler())

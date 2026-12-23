@@ -24,6 +24,10 @@ type Config struct {
 	Transport string // "stdio" | "http"
 	Host      string
 	Port      int
+	// DisableLocalhostProtection maps to mcpgo.WithDisableLocalhostProtection
+	// on the HTTP transport: turns off the DNS-rebinding protection (403) for
+	// reverse-proxy deployments.
+	DisableLocalhostProtection bool
 	// Tools carries the tool-visibility policy (overrides, per-tool limits)
 	// that tools.Register threads down to the domain packages.
 	Tools tools.Config
