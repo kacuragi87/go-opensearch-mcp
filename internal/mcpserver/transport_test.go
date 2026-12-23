@@ -365,6 +365,130 @@ func TestRunCancelledContextReturnsNil(t *testing.T) {
 	}
 }
 
+// TestHTTPTransportRejectsNonLocalhostHost pins the default posture: the
+// DNS-rebinding protection answers 403 when a loopback listener sees a
+// non-loopback Host header — the reverse-proxy shape this package must keep.
+func TestHTTPTransportRejectsNonLocalhostHost(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr)}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- New(cfg, logging.New(nil, "error", "text"), nil).Run(ctx) }()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	base := "http://" + addr
+
+	waitFor(t, 2*time.Second, func() bool {
+		resp, err := client.Get(base + "/health/readiness")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+
+	// A loopback listener plus a non-loopback Host header is exactly what
+	// mcp-go's rejectDNSRebinding answers with 403 — the reverse-proxy case.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Host = "mcp.example.com"
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("post /mcp: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("POST /mcp with non-loopback Host status = %d; want 403", resp.StatusCode)
+	}
+
+	tr.CloseIdleConnections()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not shut down after cancel")
+	}
+}
+
+// TestHTTPTransportDisableLocalhostProtection flag lets the same request
+// through: with the flag set the proxy-shaped request reaches the handler
+// (200 on initialize) instead of being rejected.
+func TestHTTPTransportDisableLocalhostProtection(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	cfg := Config{Transport: "http", Host: "127.0.0.1", Port: portOf(t, addr), DisableLocalhostProtection: true}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	done := make(chan error, 1)
+	go func() { done <- New(cfg, logging.New(nil, "error", "text"), nil).Run(ctx) }()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	client := &http.Client{Transport: tr}
+	base := "http://" + addr
+
+	waitFor(t, 2*time.Second, func() bool {
+		resp, err := client.Get(base + "/health/readiness")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+
+	// Same proxy-shaped request as the default-posture test: with the flag on,
+	// rejectDNSRebinding is skipped and the request reaches the handler.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1.0"}}}`))
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Host = "mcp.example.com"
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("post /mcp: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /mcp with non-loopback Host status = %d; want 200", resp.StatusCode)
+	}
+
+	tr.CloseIdleConnections()
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Run returned %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not shut down after cancel")
+	}
+}
+
 // portOf extracts the port from a host:port address that net.Listen handed out,
 // so the server binds a port the test has just seen be free.
 func portOf(t *testing.T, addr string) int {

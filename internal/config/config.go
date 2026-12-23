@@ -23,4 +23,7 @@ type Server struct {
 	Port      int    `toml:"port"`
 	LogLevel  string `toml:"log_level"`
 	LogFormat string `toml:"log_format"`
+	// Opt out of mcp-go's DNS-rebinding protection (loopback listener +
+	// non-loopback Host header → 403) for reverse-proxy deployments.
+	DisableLocalhostProtection bool `toml:"disable_localhost_protection"`
 }
